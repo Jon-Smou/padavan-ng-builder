@@ -91,6 +91,17 @@ wget -q --tries=5 --timeout=30 -O "$TGWS_TMP/$TGWS_ARCHIVE" "$TGWS_URL"
 echo "$TGWS_SHA256  $TGWS_TMP/$TGWS_ARCHIVE" | sha256sum -c -
 tar -tzf "$TGWS_TMP/$TGWS_ARCHIVE" >/dev/null
 mkdir -p padavan-ng/trunk/user/tgwsproxy
+cat > padavan-ng/trunk/user/tgwsproxy/Makefile <<'TGWS_MAKE'
+all:
+	@test -s tgwsproxy || { echo "TG WS Proxy binary missing; run pre-build.sh first."; exit 1; }
+	@chmod 0755 tgwsproxy
+
+romfs:
+	$(ROMFSINST) -p +x tgwsproxy /usr/sbin/tgwsproxy
+
+clean:
+	@true
+TGWS_MAKE
 tar -xzf "$TGWS_TMP/$TGWS_ARCHIVE" -C "$TGWS_TMP"
 TGWS_BIN="$(find "$TGWS_TMP" -type f -name tgwsproxy -perm /111 | head -n1)"
 if [[ -z "$TGWS_BIN" ]]; then
