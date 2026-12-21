@@ -78,4 +78,33 @@ stun2.bin:120
 zero64.bin:64
 BLOBS
 
+
+# TG WS Proxy for Archer C5 v4 (MIPS little-endian).
+# The upstream archive is pinned by SHA-256; only the binary is installed.
+TGWS_VERSION="2.3.1"
+TGWS_ARCHIVE="tgwsproxy-mipsel.tar.gz"
+TGWS_SHA256="f78493b8dc5dec938836692540eb3dd4bac581e48d1f5bc8961e7360edc423ac"
+TGWS_URL="https://github.com/Omn1z/tg-ws-keenetic/releases/download/v${TGWS_VERSION}/${TGWS_ARCHIVE}"
+TGWS_TMP="$(mktemp -d)"
+trap 'rm -rf "$TGWS_TMP"' EXIT
+wget -q --tries=5 --timeout=30 -O "$TGWS_TMP/$TGWS_ARCHIVE" "$TGWS_URL"
+echo "$TGWS_SHA256  $TGWS_TMP/$TGWS_ARCHIVE" | sha256sum -c -
+tar -tzf "$TGWS_TMP/$TGWS_ARCHIVE" >/dev/null
+mkdir -p padavan-ng/trunk/user/tgwsproxy
+tar -xzf "$TGWS_TMP/$TGWS_ARCHIVE" -C "$TGWS_TMP"
+TGWS_BIN="$(find "$TGWS_TMP" -type f -name tgwsproxy -perm /111 | head -n1)"
+if [[ -z "$TGWS_BIN" ]]; then
+    TGWS_BIN="$(find "$TGWS_TMP" -type f -name tgwsproxy | head -n1)"
+fi
+if [[ -z "$TGWS_BIN" || ! -s "$TGWS_BIN" ]]; then
+    echo "ERROR: tgwsproxy binary not found in pinned release archive."
+    exit 1
+fi
+install -m 0755 "$TGWS_BIN" padavan-ng/trunk/user/tgwsproxy/tgwsproxy
+if ! grep -q '^dir_y[[:space:]]*+= tgwsproxy
+ padavan-ng/trunk/user/Makefile; then
+    sed -i '/^ifneq (,$(filter y,$(CONFIG_FIRMWARE_INCLUDE_ZAPRET)/i dir_y += tgwsproxy' padavan-ng/trunk/user/Makefile
+fi
+echo "TG WS Proxy ${TGWS_VERSION}: verified MIPSel binary staged for Padavan."
+
 echo "Archer C5 v4: NFQUEUE, NFQWS2 fastpath workaround and runtime blobs enabled."
