@@ -45,6 +45,8 @@ jobs:
     - name: Download sources and toolchain
       run: |
         git config --global --add safe.directory '*'
+        # The runner workspace may already contain a stale source directory.
+        rm -rf padavan-ng
         git clone -b "${{ env.PADAVAN_BRANCH }}" "${{ env.PADAVAN_REPO }}" padavan-ng --depth=1
         git -C padavan-ng checkout "${{ env.PADAVAN_COMMIT }}"
 
