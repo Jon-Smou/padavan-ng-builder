@@ -112,8 +112,7 @@ if [[ -z "$TGWS_BIN" || ! -s "$TGWS_BIN" ]]; then
     exit 1
 fi
 install -m 0755 "$TGWS_BIN" padavan-ng/trunk/user/tgwsproxy/tgwsproxy
-if ! grep -q '^dir_y[[:space:]]*+= tgwsproxy
- padavan-ng/trunk/user/Makefile; then
+if ! grep -q '^dir_y[[:space:]]*+= tgwsproxy' padavan-ng/trunk/user/Makefile; then
     sed -i '/^ifneq (,$(filter y,$(CONFIG_FIRMWARE_INCLUDE_ZAPRET)/i dir_y += tgwsproxy' padavan-ng/trunk/user/Makefile
 fi
 echo "TG WS Proxy ${TGWS_VERSION}: verified MIPSel binary staged for Padavan."
