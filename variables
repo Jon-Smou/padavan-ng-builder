@@ -1,4 +1,4 @@
 PADAVAN_REPO=https://github.com/Jon-Smou/padavan-ng
 PADAVAN_BRANCH=feature/tgwsproxy-archer-c5-v4
-PADAVAN_COMMIT=57001c99d711296d46d9e92171dfb237f8ac4a07
+PADAVAN_COMMIT=49b6d1857cd95928c092b9fe3458649553c0f9ea
 PADAVAN_TOOLCHAIN_URL=https://github.com/nilabsent/padavan-ng-builder/releases/download/release-2026.12.13_17.46.24/toolchain_uClibc-ng-1.0.60.tar.xz
