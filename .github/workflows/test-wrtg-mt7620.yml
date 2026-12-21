@@ -1,0 +1,63 @@
+# Manual-only dispatcher. Select test/telegram-wrtg-mt7620 in the Actions branch picker.
+name: Build wrtg for MT7620 test
+on:
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Checkout selected branch
+        uses: actions/checkout@v4
+
+      - name: Install build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y build-essential curl git pkg-config binutils
+
+      - name: Install Rust nightly
+        run: |
+          rustup toolchain install nightly --profile minimal --component rust-src
+          rustup default nightly
+
+      - name: Install MIPSel musl cross compiler
+        run: |
+          curl -fL https://musl.cc/mipsel-linux-musl-cross.tgz -o /tmp/mipsel-cross.tgz
+          mkdir -p "$HOME/mipsel-cross"
+          tar -xzf /tmp/mipsel-cross.tgz -C "$HOME/mipsel-cross" --strip-components=1
+          echo "$HOME/mipsel-cross/bin" >> "$GITHUB_PATH"
+
+      - name: Clone wrtg source
+        run: |
+          git clone --depth 1 https://github.com/onebany/wrtg.git wrtg-src
+
+      - name: Build static MIPS32r2 binary
+        working-directory: wrtg-src
+        env:
+          CARGO_TARGET_MIPSEL_UNKNOWN_LINUX_MUSL_LINKER: mipsel-linux-musl-gcc
+          CC_mipsel_unknown_linux_musl: mipsel-linux-musl-gcc
+          CFLAGS_mipsel_unknown_linux_musl: -march=mips32r2 -mtune=24kc
+          RUSTFLAGS: -C target-cpu=mips32r2 -C target-feature=+crt-static -C panic=abort
+        run: |
+          cargo +nightly build -Zbuild-std --release -p wrtg --target mipsel-unknown-linux-musl
+          cp target/mipsel-unknown-linux-musl/release/wrtg ../wrtg-mt7620
+          chmod 755 ../wrtg-mt7620
+          file ../wrtg-mt7620
+          readelf -h ../wrtg-mt7620
+          if readelf -l ../wrtg-mt7620 | grep -q INTERP; then
+            echo "ERROR: binary still requires a dynamic ELF interpreter"
+            exit 1
+          fi
+          if readelf -d ../wrtg-mt7620 2>/dev/null | grep -q NEEDED; then
+            echo "ERROR: binary still has dynamic library dependencies"
+            exit 1
+          fi
+          sha256sum ../wrtg-mt7620
+
+      - name: Upload test binary
+        uses: actions/upload-artifact@v4
+        with:
+          name: wrtg-mt7620-static-test
+          path: wrtg-mt7620
+          if-no-files-found: error
+          retention-days: 7
