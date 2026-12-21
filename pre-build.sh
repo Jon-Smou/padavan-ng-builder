@@ -25,7 +25,7 @@ grep -q '^CONFIG_NETFILTER_XT_TARGET_NFQUEUE=m$' "$KCFG"
 
 # The nfqws2-keenetic patch adds automatic detection of the MTK hardware-fastpath
 # reassembly issue. It is based on upstream zapret2 v1.0.9.
-if [[ ! -f "$ZAPRET2_DIR/Makefile" ]] || ! grep -q '^SRC_VER = 1.0.9
+if [[ ! -f "$ZAPRET2_DIR/Makefile" ]] || ! grep -q '^SRC_VER = 1.0.9$' "$ZAPRET2_DIR/Makefile"; then
     echo "ERROR: expected Padavan zapret2 v1.0.9 source recipe."
     exit 1
 fi
