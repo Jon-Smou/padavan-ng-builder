@@ -54,7 +54,8 @@ jobs:
     - name: Run custom pre-build script
       run: |
         if [[ -f pre-build.sh ]]; then
-          . ./pre-build.sh
+          bash -n ./pre-build.sh
+          bash ./pre-build.sh
         fi
 
     - name: Build toolchain
