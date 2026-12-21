@@ -1,4 +1,4 @@
 PADAVAN_REPO=https://github.com/Jon-Smou/padavan-ng
 PADAVAN_BRANCH=feature/tgwsproxy-native-ui
-PADAVAN_COMMIT=546db25175796e3809da4f362ffd780410d6f17e
+PADAVAN_COMMIT=549a6b8fb0b49e67019c5f32c10309e28ae53342
 PADAVAN_TOOLCHAIN_URL=https://github.com/nilabsent/padavan-ng-builder/releases/download/release-2026.12.13_17.46.24/toolchain_uClibc-ng-1.0.60.tar.xz
