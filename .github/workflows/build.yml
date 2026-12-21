@@ -1,4 +1,5 @@
 name: Build firmware
+# Rebuild after updating the pinned firmware source commit.
 run-name: "Build firmware #${{ github.run_number }}"
 
 on:
