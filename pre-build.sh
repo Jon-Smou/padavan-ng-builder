@@ -98,6 +98,7 @@ all:
 
 romfs:
 	$(ROMFSINST) -p +x tgwsproxy /usr/sbin/tgwsproxy
+	$(ROMFSINST) -p +x tgwsproxy.sh /usr/bin/tgwsproxy.sh
 
 clean:
 	@true
