@@ -47,4 +47,35 @@ fi
 
 install -m 0644 "$NFQWS2_PATCH" "$ZAPRET2_DIR/patches/001-tls-reasm-fastpath.patch"
 
-echo "Archer C5 v4: NFQUEUE kernel modules and nfqws2 fastpath workaround enabled."
+# Runtime blobs referenced by the nfqws2-keenetic TCP/QUIC profile.
+# Pin the upstream source revision for reproducible firmware builds.
+BLOB_REV="65bf522639ab2bf7e295cdbac47b59177ba92805"
+BLOB_DIR="padavan-ng/trunk/user/zapret/config/strategy2/blobs"
+mkdir -p "$BLOB_DIR"
+
+while IFS=: read -r blob expected_size; do
+    blob_path="$BLOB_DIR/$blob"
+    tmp_path="$blob_path.tmp"
+    url="https://raw.githubusercontent.com/nfqws/nfqws2-keenetic/$BLOB_REV/etc/nfqws2/blobs/$blob"
+
+    if [[ -s "$blob_path" ]] && [[ "$(stat -c %s "$blob_path")" == "$expected_size" ]]; then
+        continue
+    fi
+
+    rm -f "$tmp_path"
+    wget -q --tries=5 --timeout=30 -O "$tmp_path" "$url"
+    actual_size="$(stat -c %s "$tmp_path")"
+    if [[ "$actual_size" != "$expected_size" ]]; then
+        echo "ERROR: invalid NFQWS2 blob $blob (expected $expected_size bytes, got $actual_size)"
+        exit 1
+    fi
+    mv "$tmp_path" "$blob_path"
+done <<'BLOBS'
+quic_initial.bin:1200
+tls_clienthello.bin:681
+tls_clienthello2.bin:661
+stun2.bin:120
+zero64.bin:64
+BLOBS
+
+echo "Archer C5 v4: NFQUEUE, NFQWS2 fastpath workaround and runtime blobs enabled."
