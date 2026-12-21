@@ -1,4 +1,4 @@
 PADAVAN_REPO=https://github.com/Jon-Smou/padavan-ng
-PADAVAN_BRANCH=master
-PADAVAN_COMMIT=a1004d9be44d1b663ba3116f5ca52120b2f40300
+PADAVAN_BRANCH=feature/nfqws2-native-ui
+PADAVAN_COMMIT=eee249e0eab9d09700e193c1b10f6f81fc636393
 PADAVAN_TOOLCHAIN_URL=https://github.com/nilabsent/padavan-ng-builder/releases/download/release-2026.12.13_17.46.24/toolchain_uClibc-ng-1.0.60.tar.xz
