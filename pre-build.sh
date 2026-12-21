@@ -1,12 +1,12 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-KCFG="padavan-ng/trunk/configs/boards/TPLINK/TL_C5-V4/kernel-3.4.x.config"
+KCFG="padavan-ng/trunk/configs/boards/ZYXEL/KN-4G3/kernel-3.4.x.config"
 ZAPRET2_DIR="padavan-ng/trunk/user/zapret/zapret2"
 NFQWS2_PATCH="patches/001-tls-reasm-fastpath.patch"
 
 if [[ ! -f "$KCFG" ]]; then
-    echo "ERROR: Archer C5 v4 kernel config not found: $KCFG"
+    echo "ERROR: Keenetic 4G III KN-4G3 kernel config not found: $KCFG"
     exit 1
 fi
 
@@ -78,4 +78,4 @@ stun2.bin:120
 zero64.bin:64
 BLOBS
 
-echo "Archer C5 v4: NFQUEUE, NFQWS2 fastpath workaround and runtime blobs enabled."
+echo "Keenetic 4G III KN-4G3: NFQUEUE, NFQWS2 fastpath workaround and runtime blobs enabled."
