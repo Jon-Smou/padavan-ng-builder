@@ -6,6 +6,7 @@ on:
   push:
     branches:
       - build/tl-c5-v4-nfqws2-lean
+      - build/keenetic-4g3-nfqws2
 
 jobs:
   build:
