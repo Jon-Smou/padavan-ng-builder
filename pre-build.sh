@@ -10,37 +10,32 @@ if [[ ! -f "$KCFG" ]]; then
     exit 1
 fi
 
-grep -q '^CONFIG_NETFILTER_ADVANCED=y$' "$KCFG" || {
+if ! grep -q '^CONFIG_NETFILTER_ADVANCED=y$' "$KCFG"; then
     echo "ERROR: NETFILTER_ADVANCED is not enabled; refusing an incomplete NFQUEUE build."
     exit 1
-}
+fi
 
 sed -i \
     -e 's/^# CONFIG_NETFILTER_NETLINK_QUEUE is not set$/CONFIG_NETFILTER_NETLINK_QUEUE=m/' \
     -e 's/^# CONFIG_NETFILTER_XT_TARGET_NFQUEUE is not set$/CONFIG_NETFILTER_XT_TARGET_NFQUEUE=m/' \
     "$KCFG"
 
-grep -q '^CONFIG_NETFILTER_NETLINK_QUEUE=m$' "$KCFG"
-grep -q '^CONFIG_NETFILTER_XT_TARGET_NFQUEUE=m$' "$KCFG"
+if ! grep -q '^CONFIG_NETFILTER_NETLINK_QUEUE=m$' "$KCFG"; then
+    echo "ERROR: NETFILTER_NETLINK_QUEUE=m was not applied."
+    exit 1
+fi
 
-# The nfqws2-keenetic patch adds automatic detection of the MTK hardware-fastpath
-# reassembly issue. It is based on upstream zapret2 v1.0.9.
+if ! grep -q '^CONFIG_NETFILTER_XT_TARGET_NFQUEUE=m$' "$KCFG"; then
+    echo "ERROR: NETFILTER_XT_TARGET_NFQUEUE=m was not applied."
+    exit 1
+fi
+
 if [[ ! -f "$ZAPRET2_DIR/Makefile" ]]; then
     echo "ERROR: Padavan zapret2 Makefile not found: $ZAPRET2_DIR/Makefile"
     exit 1
 fi
 
-if ! grep -q '^SRC_VER = 1.0.9
-
-if [[ ! -s "$NFQWS2_PATCH" ]]; then
-    echo "ERROR: nfqws2-keenetic fastpath patch not found: $NFQWS2_PATCH"
-    exit 1
-fi
-
-install -m 0644 "$NFQWS2_PATCH" "$ZAPRET2_DIR/patches/001-tls-reasm-fastpath.patch"
-
-echo "Archer C5 v4: NFQUEUE kernel modules and nfqws2 fastpath workaround enabled."
- "$ZAPRET2_DIR/Makefile"; then
+if ! grep -q '^SRC_VER = 1.0.9$' "$ZAPRET2_DIR/Makefile"; then
     echo "ERROR: expected Padavan zapret2 v1.0.9 source recipe."
     exit 1
 fi
