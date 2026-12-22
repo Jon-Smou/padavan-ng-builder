@@ -8,7 +8,7 @@ on:
         description: Stable TG WS Proxy version without v
         required: false
         type: string
-        default: "2.3.3"
+        default: "2.3.2"
       zapret2_version:
         description: Stable zapret2 version without v
         required: false
