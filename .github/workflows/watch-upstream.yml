@@ -2,6 +2,9 @@ name: Watch upstream releases
 run-name: Check TG WS Proxy, zapret2 and NFQWS2-Keenetic releases
 
 on:
+  push:
+    branches:
+      - main
   schedule:
     - cron: '17 * * * *'
   workflow_dispatch:
