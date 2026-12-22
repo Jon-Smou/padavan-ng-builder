@@ -22,3 +22,11 @@ The workflow must never flash a router. Installation remains a manual download a
 ## Safety rule
 
 A newer upstream version is not automatically considered compatible. If the NFQWS2 patch no longer applies cleanly, upstream build inputs changed unexpectedly, or any test fails, stop the pipeline and do not publish a firmware release.
+
+## Current implementation notes
+
+- The scheduled release watcher is `.github/workflows/watch-upstream.yml` on the repository default branch (`main`). GitHub only runs scheduled workflows from the default branch; it reads `upstream.lock` from this protected automation branch and dispatches the firmware build here.
+- The build workflow accepts explicit stable versions and an immutable NFQWS2-Keenetic commit. It changes the Padavan zapret2 source version, downloads NFQWS2 runtime blobs from the pinned commit, and verifies the TG WS Proxy MIPSel archive against the upstream SHA256SUMS.
+- The build must pass the existing patch application and firmware build steps before the release job can publish `padavan-TL_C5-V4.bin`, `SHA256SUMS`, and `BUILDINFO`. Only then is `upstream.lock` advanced.
+- TG WS Proxy `v2.3.2` still contains the old updater controls. A separate `release/v2.3.3` branch was created from `maintenance/tgwsproxy-no-router-updater`, with the package version bumped to 2.3.3, so its CI can produce a binary without those UI buttons. Do not advance the validated lock until that release and the subsequent Archer firmware build both succeed.
+- The watcher and build workflow have been committed, but neither the TG WS Proxy v2.3.3 release build nor an automated Archer firmware build has yet been confirmed successful.
