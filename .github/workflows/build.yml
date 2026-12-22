@@ -3,6 +3,27 @@ run-name: "Build firmware #${{ github.run_number }}"
 
 on:
   workflow_dispatch:
+    inputs:
+      tgws_version:
+        description: Stable TG WS Proxy version without v
+        required: false
+        type: string
+        default: "2.3.3"
+      zapret2_version:
+        description: Stable zapret2 version without v
+        required: false
+        type: string
+        default: "1.0.9"
+      nfqws2_version:
+        description: Stable NFQWS2-Keenetic release version without v
+        required: false
+        type: string
+        default: "1.6.2"
+      nfqws2_ref:
+        description: Immutable NFQWS2-Keenetic commit for runtime blobs
+        required: false
+        type: string
+        default: "65bf522639ab2bf7e295cdbac47b59177ba92805"
 
 jobs:
   build:
