@@ -1,5 +1,5 @@
 name: Build firmware
-# release/* branches build and publish a versioned updater-compatible router image.
+# Build and publish versioned firmware images from validated, pinned components.
 # Rebuild after updating the pinned firmware source commit.
 run-name: "Build firmware #${{ github.run_number }}"
 
