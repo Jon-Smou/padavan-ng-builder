@@ -178,6 +178,8 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           set -euo pipefail
+          git fetch origin automation/archer-c5-v4-auto-firmware
+          git checkout -B automation/archer-c5-v4-auto-firmware FETCH_HEAD
           cat > upstream.lock <<EOF
           TGWS_VERSION=$TGWS_VERSION
           ZAPRET2_VERSION=$ZAPRET2_VERSION
