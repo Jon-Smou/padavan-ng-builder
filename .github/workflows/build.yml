@@ -10,7 +10,7 @@ on:
         description: Stable TG WS Proxy version without v
         required: false
         type: string
-        default: "2.3.2"
+        default: "2.3.3"
       zapret2_version:
         description: Stable zapret2 version without v
         required: false
@@ -31,6 +31,8 @@ on:
       - build/tl-c5-v4-nfqws2-lean
       - feature/tgwsproxy-archer-c5-v4
       - feature/tgwsproxy-native-ui
+      - maintenance/archer-c5-v4-defaults-progress
+      - automation/archer-c5-v4-auto-firmware
       - 'release/*'
     tags:
       - 'v*.*.*'
