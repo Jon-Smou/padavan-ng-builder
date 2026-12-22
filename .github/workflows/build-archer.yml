@@ -5,6 +5,9 @@ name: Build Archer C5 v4 firmware
 run-name: "Build Archer C5 v4 firmware #${{ github.run_number }}"
 
 on:
+  push:
+    branches:
+      - automation/archer-c5-v4-auto-firmware
   workflow_dispatch:
     inputs:
       tgws_version:
