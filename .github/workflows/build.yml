@@ -1,7 +1,7 @@
 name: Build firmware
 run-name: "Build firmware #${{ github.run_number }}"
 
-"on":
+on:
   push:
     branches:
       - automation/archer-c5-v4-auto-firmware
