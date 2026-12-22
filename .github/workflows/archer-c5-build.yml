@@ -115,6 +115,7 @@ jobs:
           for cfg in "${configs[@]}"; do
             cp -f "$cfg" padavan-ng/trunk/.config
             sed -i 's|\r$||g' padavan-ng/trunk/.config
+            # shellcheck disable=SC1090
             . <(grep -E '^CONFIG_(VENDOR|FIRMWARE_PRODUCT_ID)=' padavan-ng/trunk/.config)
             pushd padavan-ng/trunk
             TEMP_LOG=$(mktemp)
@@ -146,8 +147,10 @@ jobs:
           mapfile -t images < <(find release -maxdepth 1 -type f \( -name '*.bin' -o -name '*.trx' \))
           [[ ${#images[@]} -eq 1 ]] || { echo "Expected exactly one firmware image, found ${#images[@]}"; exit 1; }
           mkdir -p dist
-          cp "${images[0]}" dist/padavan-TL_C5-V4.bin
-          (cd dist && sha256sum padavan-TL_C5-V4.bin > SHA256SUMS)
+          image_ext="${images[0]##*.}"
+          image_name="padavan-TL_C5-V4.${image_ext}"
+          cp "${images[0]}" "dist/$image_name"
+          (cd dist && sha256sum "$image_name" > SHA256SUMS)
           printf 'Board=TL_C5-V4\nTGWS_VERSION=%s\nZAPRET2_VERSION=%s\nNFQWS2_VERSION=%s\nNFQWS2_REF=%s\nFIRMWARE_SOURCE_COMMIT=%s\nBUILDER_COMMIT=%s\n' \
             "$TGWS_VERSION" "$ZAPRET2_VERSION" "$NFQWS2_VERSION" "$NFQWS2_REF" "$PADAVAN_COMMIT" "$GITHUB_SHA" > dist/BUILDINFO
 
