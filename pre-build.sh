@@ -81,13 +81,19 @@ BLOBS
 
 # TG WS Proxy for Archer C5 v4 (MIPS little-endian).
 # The upstream archive is pinned by SHA-256; only the binary is installed.
-TGWS_VERSION="2.3.1"
+TGWS_VERSION="${TGWS_VERSION:-2.3.1}"
+TGWS_REPO="${TGWS_REPO:-Omn1z/tg-ws-keenetic}"
 TGWS_ARCHIVE="tgwsproxy-mipsel.tar.gz"
-TGWS_SHA256="f78493b8dc5dec938836692540eb3dd4bac581e48d1f5bc8961e7360edc423ac"
-TGWS_URL="https://github.com/Omn1z/tg-ws-keenetic/releases/download/v${TGWS_VERSION}/${TGWS_ARCHIVE}"
+TGWS_BASE="https://github.com/${TGWS_REPO}/releases/download/v${TGWS_VERSION}"
 TGWS_TMP="$(mktemp -d)"
 trap 'rm -rf "$TGWS_TMP"' EXIT
-wget -q --tries=5 --timeout=30 -O "$TGWS_TMP/$TGWS_ARCHIVE" "$TGWS_URL"
+wget -q --tries=5 --timeout=30 -O "$TGWS_TMP/SHA256SUMS" "$TGWS_BASE/SHA256SUMS"
+TGWS_SHA256="$(awk '$2 == "'"${TGWS_ARCHIVE}"'" { print $1 }' "$TGWS_TMP/SHA256SUMS")"
+if [[ ! "$TGWS_SHA256" =~ ^[0-9a-fA-F]{64}$ ]]; then
+    echo "ERROR: no valid SHA256 for ${TGWS_ARCHIVE} in release v${TGWS_VERSION}"
+    exit 1
+fi
+wget -q --tries=5 --timeout=30 -O "$TGWS_TMP/$TGWS_ARCHIVE" "$TGWS_BASE/$TGWS_ARCHIVE"
 echo "$TGWS_SHA256  $TGWS_TMP/$TGWS_ARCHIVE" | sha256sum -c -
 tar -tzf "$TGWS_TMP/$TGWS_ARCHIVE" >/dev/null
 mkdir -p padavan-ng/trunk/user/tgwsproxy
