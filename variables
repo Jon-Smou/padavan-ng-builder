@@ -1,4 +1,4 @@
 PADAVAN_REPO=https://github.com/Jon-Smou/padavan-ng
 PADAVAN_BRANCH=maintenance/archer-c5-v4-defaults-progress
-PADAVAN_COMMIT=a226a9e50c1bd71eb8a2d6b9ae56052373114a4c
+PADAVAN_COMMIT=3367fb8ad4970c563174dd9130f75a3bbebbb63c
 PADAVAN_TOOLCHAIN_URL=https://github.com/nilabsent/padavan-ng-builder/releases/download/release-2026.12.13_17.46.24/toolchain_uClibc-ng-1.0.60.tar.xz
