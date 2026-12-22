@@ -244,6 +244,10 @@ jobs:
     permissions:
       contents: write
     steps:
+    - uses: actions/checkout@v7
+      with:
+        ref: ${{ github.ref }}
+
     - name: Resolve release metadata
       run: |
         set -euo pipefail
