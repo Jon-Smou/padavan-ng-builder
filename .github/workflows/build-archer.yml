@@ -1,0 +1,330 @@
+name: Build Archer C5 v4 firmware
+# Build and publish versioned firmware images from validated, pinned components.
+# This branch is the dedicated Archer C5 v4 automation target.
+# Rebuild after updating the pinned firmware source commit.
+run-name: "Build Archer C5 v4 firmware #${{ github.run_number }}"
+
+on:
+  push:
+    branches:
+      - automation/archer-c5-v4-auto-firmware
+  workflow_dispatch:
+    inputs:
+      tgws_version:
+        description: Stable TG WS Proxy version without v
+        required: false
+        type: string
+        default: "2.3.4"
+      zapret2_version:
+        description: Stable zapret2 version without v
+        required: false
+        type: string
+        default: "1.0.9"
+      nfqws2_version:
+        description: Stable NFQWS2-Keenetic release version without v
+        required: false
+        type: string
+        default: "1.6.2"
+      nfqws2_ref:
+        description: Immutable NFQWS2-Keenetic commit for runtime blobs
+        required: false
+        type: string
+        default: "65bf522639ab2bf7e295cdbac47b59177ba92805"
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+
+    defaults:
+      run:
+        shell: bash
+
+    steps:
+    - uses: actions/checkout@v7
+
+    - name: Set up build tools
+      run: |
+        sudo apt update
+        sudo apt install --no-install-recommends -y \
+            autoconf automake autopoint cmake \
+            bison build-essential flex gawk \
+            gettext git gperf libtool libtool-bin \
+            pkg-config fakeroot kmod cpio doxygen \
+            texinfo help2man libncurses5-dev \
+            zlib1g-dev libsqlite3-dev gcc-multilib \
+            curl dos2unix unzip wget locales xxd libltdl-dev \
+            libgmp3-dev libmpfr-dev libarchive-tools libblkid-dev
+        sudo apt remove -y clang-tidy* ||:
+
+        sudo locale-gen --no-purge en_US.UTF-8 ru_RU.UTF-8
+        export LANG="en_US.UTF-8"
+        export LC_ALL="en_US.UTF-8"
+
+    - name: Get variables
+      run: |
+        sed -i 's|\r$||g' variables
+        grep -hE '^\s*PADAVAN_[A-Z0-9_]+=' variables >> "$GITHUB_ENV"
+
+    - name: Resolve pinned component versions
+      run: |
+        set -euo pipefail
+        TGWS_VERSION='${{ inputs.tgws_version }}'
+        ZAPRET2_VERSION='${{ inputs.zapret2_version }}'
+        NFQWS2_VERSION='${{ inputs.nfqws2_version }}'
+        NFQWS2_REF='${{ inputs.nfqws2_ref }}'
+        if [[ "$GITHUB_REF" == refs/tags/v* || "$GITHUB_REF" == refs/heads/release/v* ]]; then
+          if [[ "$GITHUB_REF" == refs/heads/release/* ]]; then TGWS_VERSION="${GITHUB_REF_NAME#release/}"; else TGWS_VERSION="$GITHUB_REF_NAME"; fi
+          TGWS_VERSION="${TGWS_VERSION#v}"
+        fi
+        : "${TGWS_VERSION:=2.3.2}"
+        : "${ZAPRET2_VERSION:=1.0.9}"
+        : "${NFQWS2_VERSION:=1.6.2}"
+        : "${NFQWS2_REF:=65bf522639ab2bf7e295cdbac47b59177ba92805}"
+        [[ "$NFQWS2_REF" =~ ^[0-9a-f]{40}$ ]] || { echo "Invalid immutable NFQWS2 commit"; exit 1; }
+        for version in "$TGWS_VERSION" "$ZAPRET2_VERSION" "$NFQWS2_VERSION"; do
+          [[ "$version" =~ ^[0-9]+([.][0-9]+)*$ ]] || { echo "Invalid stable version: $version"; exit 1; }
+        done
+        {
+          echo "TGWS_VERSION=$TGWS_VERSION"
+          echo "TGWS_REPO=Jon-Smou/tg-ws-keenetic"
+          echo "ZAPRET2_VERSION=$ZAPRET2_VERSION"
+          echo "NFQWS2_VERSION=$NFQWS2_VERSION"
+          echo "NFQWS2_REF=$NFQWS2_REF"
+        } >> "$GITHUB_ENV"
+    - name: Record resolved component versions
+      run: |
+        printf 'TGWS_VERSION=%s\nZAPRET2_VERSION=%s\nNFQWS2_VERSION=%s\nNFQWS2_REF=%s\n' "$TGWS_VERSION" "$ZAPRET2_VERSION" "$NFQWS2_VERSION" "$NFQWS2_REF" > component-versions.env
+
+    - name: Download sources and toolchain
+      run: |
+        git config --global --add safe.directory '*'
+        # The runner workspace may already contain a stale source directory.
+        rm -rf padavan-ng
+        git clone -b "${{ env.PADAVAN_BRANCH }}" "${{ env.PADAVAN_REPO }}" padavan-ng --depth=1
+        git -C padavan-ng fetch --depth=1 origin "${{ env.PADAVAN_COMMIT }}"
+        git -C padavan-ng checkout "${{ env.PADAVAN_COMMIT }}"
+
+        ARCH=""
+        case "${{ env.PADAVAN_TOOLCHAIN_URL }}" in
+            *.tzst|*.tar.zst) ARCH="--zstd" ;;
+            *.txz|*.tar.xz) ARCH="--xz" ;;
+        esac
+        wget -qO- "${{ env.PADAVAN_TOOLCHAIN_URL }}" | tar -C padavan-ng $ARCH -xf - || :
+
+    - name: Install Rust cross-build toolchain for TG WS Proxy
+      run: |
+        set -euo pipefail
+        rustup toolchain install 1.97.0 --profile minimal
+        rustup toolchain install nightly-2026-09-01 --profile minimal --component rust-src
+        cargo +1.97.0 install cross --git https://github.com/cross-rs/cross --rev 8c1a8aa4b661711f4b7b6ac07c2e8929ce2f7d27 --locked
+
+    - name: Run custom pre-build script
+      run: |
+        if [[ -f pre-build.sh ]]; then
+          bash -n ./pre-build.sh
+          bash ./pre-build.sh
+        fi
+
+    - name: Build toolchain
+      if: ${{ hashFiles('padavan-ng/toolchain/out/mipsel-linux-uclibc/sysroot/lib/libuClibc-*.so') == '' }}
+      run: |
+        cd padavan-ng/toolchain
+        ./clean_sources.sh
+        ./build_toolchain.sh
+
+    - name: Build firmware
+      run: |
+        set +e
+        for cfg in $(ls configs.build/*.config); do
+            cp -f "$cfg" padavan-ng/trunk/.config
+            echo "::group::Build $(basename "$cfg" .config)"
+            echo "Waiting for the last 589 lines of logs (~10-20 minutes per config)..."
+
+            sed -i 's|\r$||g' padavan-ng/trunk/.config
+            . <(grep -hE '^\s*CONFIG_(VENDOR|FIRMWARE_PRODUCT_ID)=' padavan-ng/trunk/.config)
+
+            pushd padavan-ng/trunk
+            (
+                TEMP_LOG=$(mktemp)
+                ./clear_tree.sh >/dev/null 2>&1
+
+                # in workflow unable distclean uclibc-ng 1.0.60, bug ?
+                libc_dir=$(make -sC libc print-SRC_NAME)
+                [ -d "libc/$libc_dir" ] && rm -rf "libc/$libc_dir"
+
+                ./build_firmware.sh > "$TEMP_LOG" 2>&1
+
+                echo "Showing last 589 lines:"
+                tail -n 589 "$TEMP_LOG"
+                rm -f "$TEMP_LOG"
+            )
+            popd
+
+            FW_FILE_NAME="$(find padavan-ng/trunk/images -type f -regextype posix-extended -iregex ".*\.(trx|bin)$" \
+                            -printf "%T@\t%f\n" | sort -V | tail -1 | cut -f2)"
+            [[ -n $FW_FILE_NAME ]] || { echo "Firmware file not found"; continue; }
+
+            partitions="padavan-ng/trunk/configs/boards/$CONFIG_VENDOR/$CONFIG_FIRMWARE_PRODUCT_ID/partitions.config"
+            max_fw_size="$(awk '/Firmware/ { getline; getline; sub(",", ""); print strtonum($2); }' "$partitions")"
+            fw_size="$(stat -c %s "padavan-ng/trunk/images/$FW_FILE_NAME")"
+
+            if ((fw_size > max_fw_size)); then
+              fw_size_fmtd="$(numfmt --grouping "$fw_size") bytes"
+              max_fw_size_fmtd="$(numfmt --grouping "$max_fw_size") bytes"
+              echo "Firmware size ($fw_size_fmtd) exceeds max size ($max_fw_size_fmtd) for your target device"
+              continue
+            fi
+
+            FW_PATH="release/${FW_FILE_NAME%.*}"
+            [[ -d "$FW_PATH" ]] && FW_PATH="${FW_PATH}_$(basename "$cfg" .config)"
+            mkdir -p "$FW_PATH"
+            cp -f "padavan-ng/trunk/images/$FW_FILE_NAME" "$FW_PATH"
+            cp -f "$cfg" "$FW_PATH"
+        done
+
+    - name: Run custom post-build script
+      run: '[[ -f post-build.sh ]] && . post-build.sh || :'
+
+    - name: Check if release files exist
+      run: |
+        if ! ls release/* >/dev/null 2>&1; then
+          echo "❌ No files found in release directory"
+          exit 1
+        fi
+
+    - name: Upload artifacts
+      uses: actions/upload-artifact@v7
+      with:
+        name: all_firmware_releases
+        retention-days: 7
+        path: |
+          release/*
+
+  prepare-matrix:
+    runs-on: ubuntu-24.04
+    needs: build
+    outputs:
+      files: ${{ steps.collect.outputs.files }}
+    steps:
+      - name: Download releases
+        uses: actions/download-artifact@v8
+        with:
+          name: all_firmware_releases
+          path: release
+
+      - id: collect
+        run: |
+          FILES=$(ls -d release/*/ 2>/dev/null | xargs -n1 basename \
+            | jq -R -cs 'split("\n")[:-1]')
+          echo "files=$FILES" >> $GITHUB_OUTPUT
+
+  upload-artifacts:
+    runs-on: ubuntu-24.04
+    needs: prepare-matrix
+    if: needs.prepare-matrix.outputs.files != '[]'
+    strategy:
+      matrix:
+        file: ${{ fromJson(needs.prepare-matrix.outputs.files) }}
+
+    steps:
+      - name: Download releases
+        uses: actions/download-artifact@v8
+        with:
+          name: all_firmware_releases
+          path: release
+
+      - name: Upload artifact ${{ matrix.file }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: ${{ matrix.file }}
+          path: release/${{ matrix.file }}
+          retention-days: 7
+
+  publish-padavan-image:
+    if: github.event_name == 'workflow_dispatch' || startsWith(github.ref, 'refs/tags/v') || startsWith(github.ref, 'refs/heads/release/v')
+    needs: build
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+    - uses: actions/checkout@v7
+      with:
+        ref: ${{ github.ref }}
+
+    - name: Resolve release metadata
+      run: |
+        set -euo pipefail
+        TGWS_VERSION='${{ inputs.tgws_version }}'
+        ZAPRET2_VERSION='${{ inputs.zapret2_version }}'
+        NFQWS2_VERSION='${{ inputs.nfqws2_version }}'
+        NFQWS2_REF='${{ inputs.nfqws2_ref }}'
+        if [[ "$GITHUB_REF" == refs/tags/v* || "$GITHUB_REF" == refs/heads/release/v* ]]; then
+          if [[ "$GITHUB_REF" == refs/heads/release/* ]]; then TGWS_VERSION="${GITHUB_REF_NAME#release/}"; else TGWS_VERSION="$GITHUB_REF_NAME"; fi
+          TGWS_VERSION="${TGWS_VERSION#v}"
+        fi
+        : "${TGWS_VERSION:=2.3.2}"
+        : "${ZAPRET2_VERSION:=1.0.9}"
+        : "${NFQWS2_VERSION:=1.6.2}"
+        : "${NFQWS2_REF:=65bf522639ab2bf7e295cdbac47b59177ba92805}"
+        PADAVAN_COMMIT=$(sed -n 's/^PADAVAN_COMMIT=//p' variables | head -n1)
+        { echo "TGWS_VERSION=$TGWS_VERSION"; echo "ZAPRET2_VERSION=$ZAPRET2_VERSION"; echo "NFQWS2_VERSION=$NFQWS2_VERSION"; echo "NFQWS2_REF=$NFQWS2_REF"; echo "PADAVAN_COMMIT=$PADAVAN_COMMIT"; } >> "$GITHUB_ENV"
+
+    - name: Download firmware artifact
+      uses: actions/download-artifact@v8
+      with:
+        name: all_firmware_releases
+        path: release
+
+    - name: Prepare signed-by-checksum firmware asset
+      run: |
+        set -euo pipefail
+        mapfile -t images < <(find release -type f -name 'TL_C5-V4_*.bin')
+        [[ ${#images[@]} -eq 1 ]] || { echo "Expected exactly one Archer C5 v4 image, found ${#images[@]}"; exit 1; }
+        mkdir -p dist
+        cp "${images[0]}" dist/padavan-TL_C5-V4.bin
+        (cd dist && sha256sum padavan-TL_C5-V4.bin > SHA256SUMS)
+        printf 'Board=TL_C5-V4\nTGWS_VERSION=%s\nZAPRET2_VERSION=%s\nNFQWS2_VERSION=%s\nNFQWS2_REF=%s\nFIRMWARE_SOURCE_COMMIT=%s\nBUILDER_COMMIT=%s\n' "$TGWS_VERSION" "$ZAPRET2_VERSION" "$NFQWS2_VERSION" "$NFQWS2_REF" "$PADAVAN_COMMIT" "$GITHUB_SHA" > dist/BUILDINFO
+
+    - name: Resolve release tag
+      run: |
+        if [[ "$GITHUB_EVENT_NAME" == "workflow_dispatch" ]]; then
+          echo "RELEASE_TAG=auto-tgws${TGWS_VERSION}-zapret${ZAPRET2_VERSION}-nfqws${NFQWS2_VERSION}" >> "$GITHUB_ENV"
+        elif [[ "$GITHUB_REF" == refs/heads/release/* ]]; then
+          echo "RELEASE_TAG=${GITHUB_REF_NAME#release/}" >> "$GITHUB_ENV"
+        else
+          echo "RELEASE_TAG=$GITHUB_REF_NAME" >> "$GITHUB_ENV"
+        fi
+
+    - name: Publish firmware release
+      uses: softprops/action-gh-release@v3
+      with:
+        tag_name: ${{ env.RELEASE_TAG }}
+        target_commitish: ${{ github.sha }}
+        name: Archer C5 v4 firmware with TG WS Proxy ${{ env.RELEASE_TAG }}
+        files: dist/*
+        overwrite_files: true
+        fail_on_unmatched_files: true
+
+    - name: Update successful upstream lock
+      if: github.event_name == 'workflow_dispatch'
+      uses: actions/checkout@v7
+      with:
+        ref: automation/archer-c5-v4-auto-firmware
+        token: ${{ secrets.GITHUB_TOKEN }}
+
+    - name: Commit successful upstream lock
+      if: github.event_name == 'workflow_dispatch'
+      run: |
+        set -euo pipefail
+        cat > upstream.lock <<EOF
+TGWS_VERSION=$TGWS_VERSION
+ZAPRET2_VERSION=$ZAPRET2_VERSION
+NFQWS2_VERSION=$NFQWS2_VERSION
+NFQWS2_REF=$NFQWS2_REF
+EOF
+        git config user.name "github-actions[bot]"
+        git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+        git add upstream.lock
+        if ! git diff --cached --quiet; then
+          git commit -m "chore: record validated upstream component versions"
+          git push origin HEAD:automation/archer-c5-v4-auto-firmware
+        fi
