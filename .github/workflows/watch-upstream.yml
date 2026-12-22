@@ -44,7 +44,7 @@ jobs:
           NEW_TGWS_VERSION=${TGWS_TAG#v}
           # v2.3.3 still contains the router updater UI/API. Do not build it;
           # wait for the cleaned, tested v2.3.4 baseline before auto-publishing.
-          if [[ "$(printf '%s\\n' '2.3.4' "$NEW_TGWS_VERSION" | sort -V | head -n1)" != "2.3.4" ]]; then
+          if [[ "$(printf '%s\n' '2.3.4' "$NEW_TGWS_VERSION" | sort -V | head -n1)" != "2.3.4" ]]; then
             echo "TG WS Proxy v$NEW_TGWS_VERSION predates the updater-free v2.3.4 baseline; skipping this cycle."
             echo "changed=false" >> "$GITHUB_OUTPUT"
             exit 0
