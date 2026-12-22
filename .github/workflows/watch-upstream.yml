@@ -73,6 +73,7 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           set -euo pipefail
+          cd automation
           gh workflow run build.yml --ref automation/archer-c5-v4-auto-firmware \
             --field tgws_version='${{ steps.versions.outputs.TGWS_VERSION }}' \
             --field zapret2_version='${{ steps.versions.outputs.ZAPRET2_VERSION }}' \
