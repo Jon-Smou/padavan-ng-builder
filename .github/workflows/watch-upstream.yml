@@ -74,7 +74,7 @@ jobs:
         run: |
           set -euo pipefail
           cd automation
-          gh workflow run build-archer.yml --ref automation/archer-c5-v4-auto-firmware \
+          gh workflow run archer-firmware.yml --ref automation/archer-c5-v4-auto-firmware \
             --field tgws_version='${{ steps.versions.outputs.TGWS_VERSION }}' \
             --field zapret2_version='${{ steps.versions.outputs.ZAPRET2_VERSION }}' \
             --field nfqws2_version='${{ steps.versions.outputs.NFQWS2_VERSION }}' \
