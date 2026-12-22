@@ -26,17 +26,6 @@ on:
         required: false
         type: string
         default: "65bf522639ab2bf7e295cdbac47b59177ba92805"
-  push:
-    branches:
-      - build/tl-c5-v4-nfqws2-lean
-      - feature/tgwsproxy-archer-c5-v4
-      - feature/tgwsproxy-native-ui
-      - maintenance/archer-c5-v4-defaults-progress
-      - automation/archer-c5-v4-auto-firmware
-      - 'release/*'
-    tags:
-      - 'v*.*.*'
-
 jobs:
   build:
     runs-on: ubuntu-24.04
