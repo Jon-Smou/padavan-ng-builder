@@ -1,14 +1,14 @@
-name: Archer Actions diagnostic
-on:
+name: Archer workflow validator
+"on":
   push:
     branches:
       - automation/archer-c5-v4-auto-firmware
-  workflow_dispatch:
 jobs:
-  smoke:
+  validate:
     runs-on: ubuntu-latest
     steps:
-      - name: Confirm runner
+      - uses: actions/checkout@v7
+      - name: Install and run actionlint
         run: |
-          echo "GitHub Actions runner started"
-          echo "Branch: $GITHUB_REF"
+          set -euo pipefail
+          go run github.com/rhysd/actionlint/cmd/actionlint@latest .github/workflows/archer-c5-build.yml
