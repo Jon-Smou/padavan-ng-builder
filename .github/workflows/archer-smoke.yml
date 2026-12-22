@@ -1,0 +1,14 @@
+name: Archer Actions diagnostic
+on:
+  push:
+    branches:
+      - automation/archer-c5-v4-auto-firmware
+  workflow_dispatch:
+jobs:
+  smoke:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Confirm runner
+        run: |
+          echo "GitHub Actions runner started"
+          echo "Branch: $GITHUB_REF"
