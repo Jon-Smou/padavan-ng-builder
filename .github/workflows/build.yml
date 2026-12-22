@@ -5,6 +5,27 @@ run-name: "Build firmware #${{ github.run_number }}"
 
 on:
   workflow_dispatch:
+    inputs:
+      tgws_version:
+        description: Stable TG WS Proxy version without v
+        required: false
+        type: string
+        default: "2.3.2"
+      zapret2_version:
+        description: Stable zapret2 version without v
+        required: false
+        type: string
+        default: "1.0.9"
+      nfqws2_version:
+        description: Stable NFQWS2-Keenetic release version without v
+        required: false
+        type: string
+        default: "1.6.2"
+      nfqws2_ref:
+        description: Immutable NFQWS2-Keenetic commit for runtime blobs
+        required: false
+        type: string
+        default: "65bf522639ab2bf7e295cdbac47b59177ba92805"
   push:
     branches:
       - build/tl-c5-v4-nfqws2-lean
@@ -48,21 +69,35 @@ jobs:
         sed -i 's|\r$||g' variables
         grep -hE '^\s*PADAVAN_[A-Z0-9_]+=' variables >> "$GITHUB_ENV"
 
-    - name: Set TG WS Proxy release source
+    - name: Resolve pinned component versions
       run: |
+        set -euo pipefail
+        TGWS_VERSION='${{ inputs.tgws_version }}'
+        ZAPRET2_VERSION='${{ inputs.zapret2_version }}'
+        NFQWS2_VERSION='${{ inputs.nfqws2_version }}'
+        NFQWS2_REF='${{ inputs.nfqws2_ref }}'
         if [[ "$GITHUB_REF" == refs/tags/v* || "$GITHUB_REF" == refs/heads/release/v* ]]; then
-          if [[ "$GITHUB_REF" == refs/heads/release/* ]]; then
-            TGWS_VERSION="${GITHUB_REF_NAME#release/}"
-          else
-            TGWS_VERSION="$GITHUB_REF_NAME"
-          fi
+          if [[ "$GITHUB_REF" == refs/heads/release/* ]]; then TGWS_VERSION="${GITHUB_REF_NAME#release/}"; else TGWS_VERSION="$GITHUB_REF_NAME"; fi
           TGWS_VERSION="${TGWS_VERSION#v}"
-          echo "TGWS_VERSION=$TGWS_VERSION" >> "$GITHUB_ENV"
-          echo "TGWS_REPO=Jon-Smou/tg-ws-keenetic" >> "$GITHUB_ENV"
-        else
-          echo "TGWS_VERSION=2.3.1" >> "$GITHUB_ENV"
-          echo "TGWS_REPO=Omn1z/tg-ws-keenetic" >> "$GITHUB_ENV"
         fi
+        : "${TGWS_VERSION:=2.3.2}"
+        : "${ZAPRET2_VERSION:=1.0.9}"
+        : "${NFQWS2_VERSION:=1.6.2}"
+        : "${NFQWS2_REF:=65bf522639ab2bf7e295cdbac47b59177ba92805}"
+        [[ "$NFQWS2_REF" =~ ^[0-9a-f]{40}$ ]] || { echo "Invalid immutable NFQWS2 commit"; exit 1; }
+        for version in "$TGWS_VERSION" "$ZAPRET2_VERSION" "$NFQWS2_VERSION"; do
+          [[ "$version" =~ ^[0-9]+([.][0-9]+)*$ ]] || { echo "Invalid stable version: $version"; exit 1; }
+        done
+        {
+          echo "TGWS_VERSION=$TGWS_VERSION"
+          echo "TGWS_REPO=Jon-Smou/tg-ws-keenetic"
+          echo "ZAPRET2_VERSION=$ZAPRET2_VERSION"
+          echo "NFQWS2_VERSION=$NFQWS2_VERSION"
+          echo "NFQWS2_REF=$NFQWS2_REF"
+        } >> "$GITHUB_ENV"
+    - name: Record resolved component versions
+      run: |
+        printf 'TGWS_VERSION=%s\nZAPRET2_VERSION=%s\nNFQWS2_VERSION=%s\nNFQWS2_REF=%s\n' "$TGWS_VERSION" "$ZAPRET2_VERSION" "$NFQWS2_VERSION" "$NFQWS2_REF" > component-versions.env
 
     - name: Download sources and toolchain
       run: |
@@ -203,7 +238,7 @@ jobs:
           retention-days: 7
 
   publish-padavan-image:
-    if: startsWith(github.ref, 'refs/tags/v') || startsWith(github.ref, 'refs/heads/release/v')
+    if: github.event_name == 'workflow_dispatch' || startsWith(github.ref, 'refs/tags/v') || startsWith(github.ref, 'refs/heads/release/v')
     needs: build
     runs-on: ubuntu-24.04
     permissions:
@@ -223,13 +258,13 @@ jobs:
         mkdir -p dist
         cp "${images[0]}" dist/padavan-TL_C5-V4.bin
         (cd dist && sha256sum padavan-TL_C5-V4.bin > SHA256SUMS)
-        VERSION="${GITHUB_REF_NAME#release/}"
-        VERSION="${VERSION#v}"
-        printf 'Board=TL_C5-V4\nTGWS_VERSION=%s\nBUILDER_COMMIT=%s\n' "$VERSION" "$GITHUB_SHA" > dist/BUILDINFO
+        printf 'Board=TL_C5-V4\nTGWS_VERSION=%s\nZAPRET2_VERSION=%s\nNFQWS2_VERSION=%s\nNFQWS2_REF=%s\nFIRMWARE_SOURCE_COMMIT=%s\nBUILDER_COMMIT=%s\n' "$TGWS_VERSION" "$ZAPRET2_VERSION" "$NFQWS2_VERSION" "$NFQWS2_REF" "$PADAVAN_COMMIT" "$GITHUB_SHA" > dist/BUILDINFO
 
     - name: Resolve release tag
       run: |
-        if [[ "$GITHUB_REF" == refs/heads/release/* ]]; then
+        if [[ "$GITHUB_EVENT_NAME" == "workflow_dispatch" ]]; then
+          echo "RELEASE_TAG=auto-tgws${TGWS_VERSION}-zapret${ZAPRET2_VERSION}-nfqws${NFQWS2_VERSION}" >> "$GITHUB_ENV"
+        elif [[ "$GITHUB_REF" == refs/heads/release/* ]]; then
           echo "RELEASE_TAG=${GITHUB_REF_NAME#release/}" >> "$GITHUB_ENV"
         else
           echo "RELEASE_TAG=$GITHUB_REF_NAME" >> "$GITHUB_ENV"
@@ -244,3 +279,28 @@ jobs:
         files: dist/*
         overwrite_files: true
         fail_on_unmatched_files: true
+
+    - name: Update successful upstream lock
+      if: github.event_name == 'workflow_dispatch'
+      uses: actions/checkout@v7
+      with:
+        ref: automation/archer-c5-v4-auto-firmware
+        token: ${{ secrets.GITHUB_TOKEN }}
+
+    - name: Commit successful upstream lock
+      if: github.event_name == 'workflow_dispatch'
+      run: |
+        set -euo pipefail
+        cat > upstream.lock <<EOF
+TGWS_VERSION=$TGWS_VERSION
+ZAPRET2_VERSION=$ZAPRET2_VERSION
+NFQWS2_VERSION=$NFQWS2_VERSION
+NFQWS2_REF=$NFQWS2_REF
+EOF
+        git config user.name "github-actions[bot]"
+        git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+        git add upstream.lock
+        if ! git diff --cached --quiet; then
+          git commit -m "chore: record validated upstream component versions"
+          git push origin HEAD:automation/archer-c5-v4-auto-firmware
+        fi
