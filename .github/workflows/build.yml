@@ -221,7 +221,7 @@ jobs:
         [[ ${#images[@]} -eq 1 ]] || { echo "Expected exactly one Archer C5 v4 image, found ${#images[@]}"; exit 1; }
         mkdir -p dist
         cp "${images[0]}" dist/padavan-TL_C5-V4.bin
-        sha256sum dist/padavan-TL_C5-V4.bin > dist/SHA256SUMS
+        (cd dist && sha256sum padavan-TL_C5-V4.bin > SHA256SUMS)
         VERSION="${GITHUB_REF_NAME#release/}"
         VERSION="${VERSION#v}"
         printf 'Board=TL_C5-V4\nTGWS_VERSION=%s\nBUILDER_COMMIT=%s\n' "$VERSION" "$GITHUB_SHA" > dist/BUILDINFO
