@@ -4,7 +4,7 @@ name: Build firmware
 # Rebuild after updating the pinned firmware source commit.
 run-name: "Build firmware #${{ github.run_number }}"
 
-on:
+"on":
   push:
     branches:
       - automation/archer-c5-v4-auto-firmware
