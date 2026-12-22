@@ -41,6 +41,12 @@ if [[ ! "$ZAPRET2_VERSION" =~ ^[0-9]+([.][0-9]+)*$ ]]; then
     exit 1
 fi
 sed -i "s/^SRC_VER = .*/SRC_VER = $ZAPRET2_VERSION/" "$ZAPRET2_DIR/Makefile"
+# Keep TLS certificate verification enabled for the upstream source archive.
+sed -i 's/ --no-check-certificate//g' "$ZAPRET2_DIR/Makefile"
+if grep -q -- '--no-check-certificate' "$ZAPRET2_DIR/Makefile"; then
+    echo "ERROR: insecure TLS verification bypass remains in zapret2 Makefile."
+    exit 1
+fi
 grep -q "^SRC_VER = $ZAPRET2_VERSION$" "$ZAPRET2_DIR/Makefile" || {
     echo "ERROR: could not pin zapret2 v$ZAPRET2_VERSION"
     exit 1
