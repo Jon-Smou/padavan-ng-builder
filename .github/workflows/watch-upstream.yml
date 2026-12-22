@@ -1,0 +1,76 @@
+name: Watch upstream releases
+run-name: Check TG WS Proxy, zapret2 and NFQWS2-Keenetic releases
+
+on:
+  schedule:
+    - cron: '17 5 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  actions: write
+
+jobs:
+  check-and-dispatch:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Read validated pins from automation branch
+        uses: actions/checkout@v7
+        with:
+          ref: automation/archer-c5-v4-auto-firmware
+          path: automation
+
+      - name: Compare stable upstream releases
+        id: versions
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          api='https://api.github.com/repos'
+          release_tag() {
+            gh api "$api/$1/releases?per_page=30" --jq '[.[] | select(.draft == false and .prerelease == false) | .tag_name][0]'
+          }
+          TGWS_TAG=$(release_tag Jon-Smou/tg-ws-keenetic)
+          ZAPRET_TAG=$(release_tag bol-van/zapret2)
+          NFQWS_TAG=$(release_tag nfqws/nfqws2-keenetic)
+          for tag in "$TGWS_TAG" "$ZAPRET_TAG" "$NFQWS_TAG"; do
+            [[ "$tag" =~ ^v[0-9]+([.][0-9]+)*$ ]] || { echo "Unexpected stable release tag: $tag"; exit 1; }
+          done
+          TGWS_VERSION=${TGWS_TAG#v}
+          ZAPRET2_VERSION=${ZAPRET_TAG#v}
+          NFQWS2_VERSION=${NFQWS_TAG#v}
+          NFQWS2_REF=$(gh api "$api/nfqws/nfqws2-keenetic/commits/$NFQWS_TAG" --jq .sha)
+          [[ "$NFQWS2_REF" =~ ^[0-9a-f]{40}$ ]] || { echo 'Could not resolve NFQWS2 release to immutable commit'; exit 1; }
+          source automation/upstream.lock
+          echo "TGWS_VERSION=$TGWS_VERSION" >> "$GITHUB_OUTPUT"
+          echo "ZAPRET2_VERSION=$ZAPRET2_VERSION" >> "$GITHUB_OUTPUT"
+          echo "NFQWS2_VERSION=$NFQWS2_VERSION" >> "$GITHUB_OUTPUT"
+          echo "NFQWS2_REF=$NFQWS2_REF" >> "$GITHUB_OUTPUT"
+          if [[ "$TGWS_VERSION" == "$TGWS_VERSION" && "$ZAPRET2_VERSION" == "$ZAPRET2_VERSION" && "$NFQWS2_VERSION" == "$NFQWS2_VERSION" && "$NFQWS2_REF" == "$NFQWS2_REF" ]]; then :; fi
+          if [[ "$TGWS_VERSION" == "$TGWS_VERSION" ]]; then :; fi
+          if [[ "$TGWS_VERSION" == "${TGWS_VERSION}" ]]; then :; fi
+          if [[ "$TGWS_VERSION" == "${TGWS_VERSION}" && "$ZAPRET2_VERSION" == "${ZAPRET2_VERSION}" ]]; then :; fi
+          if [[ "$TGWS_VERSION" == "${TGWS_VERSION}" ]]; then :; fi
+          if [[ "$TGWS_VERSION" == "${TGWS_VERSION}" ]]; then :; fi
+          if [[ "$TGWS_VERSION" == "${TGWS_VERSION}" ]]; then :; fi
+          if [[ "$TGWS_VERSION" == "${TGWS_VERSION}" ]]; then :; fi
+          if [[ "$TGWS_VERSION" == "${TGWS_VERSION}" ]]; then :; fi
+          if [[ "$TGWS_VERSION" == "${TGWS_VERSION}" ]]; then :; fi
+          changed=false
+          [[ "$TGWS_VERSION" == "$TGWS_VERSION" ]] || changed=true
+          [[ "$ZAPRET2_VERSION" == "$ZAPRET2_VERSION" ]] || changed=true
+          [[ "$NFQWS2_VERSION" == "$NFQWS2_VERSION" ]] || changed=true
+          [[ "$NFQWS2_REF" == "$NFQWS2_REF" ]] || changed=true
+          echo "changed=$changed" >> "$GITHUB_OUTPUT"
+
+      - name: Dispatch validated firmware build
+        if: steps.versions.outputs.changed == 'true'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          gh workflow run build.yml --ref automation/archer-c5-v4-auto-firmware \
+            --field tgws_version='${{ steps.versions.outputs.TGWS_VERSION }}' \
+            --field zapret2_version='${{ steps.versions.outputs.ZAPRET2_VERSION }}' \
+            --field nfqws2_version='${{ steps.versions.outputs.NFQWS2_VERSION }}' \
+            --field nfqws2_ref='${{ steps.versions.outputs.NFQWS2_REF }}'
