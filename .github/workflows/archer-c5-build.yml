@@ -1,0 +1,14 @@
+name: Archer C5 v4 build
+"on":
+  push:
+    branches:
+      - automation/archer-c5-v4-auto-firmware
+  workflow_dispatch:
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Verify workflow parser and runner
+        run: |
+          echo "Archer workflow parsed"
+          echo "ref=$GITHUB_REF"
