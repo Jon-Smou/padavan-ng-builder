@@ -8,9 +8,15 @@ on:
       - build/tl-c5-v4-nfqws2-lean
       - build/keenetic-4g3-nfqws2
 
+# Keep one firmware build per target branch; a newer commit supersedes an older run.
+concurrency:
+  group: firmware-build-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   build:
     runs-on: ubuntu-24.04
+    timeout-minutes: 360
 
     defaults:
       run:
@@ -21,8 +27,17 @@ jobs:
 
     - name: Set up build tools
       run: |
-        sudo apt update
-        sudo apt install --no-install-recommends -y \
+        set -euo pipefail
+        export DEBIAN_FRONTEND=noninteractive
+
+        # Bound package-manager operations so a stale runner or mirror cannot
+        # leave the firmware build waiting indefinitely.
+        timeout 12m sudo apt-get update \
+          -o Acquire::Retries=3 \
+          -o Acquire::http::Timeout=30 \
+          -o Acquire::https::Timeout=30
+
+        timeout 18m sudo apt-get install --no-install-recommends -y \
             autoconf automake autopoint cmake \
             bison build-essential flex gawk \
             gettext git gperf libtool libtool-bin \
@@ -31,11 +46,10 @@ jobs:
             zlib1g-dev libsqlite3-dev gcc-multilib \
             curl dos2unix unzip wget locales xxd libltdl-dev \
             libgmp3-dev libmpfr-dev libarchive-tools libblkid-dev
-        sudo apt remove -y clang-tidy* ||:
 
         sudo locale-gen --no-purge en_US.UTF-8 ru_RU.UTF-8
-        export LANG="en_US.UTF-8"
-        export LC_ALL="en_US.UTF-8"
+        echo "LANG=en_US.UTF-8" >> "$GITHUB_ENV"
+        echo "LC_ALL=en_US.UTF-8" >> "$GITHUB_ENV"
 
     - name: Get variables
       run: |
