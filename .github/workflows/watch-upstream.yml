@@ -3,7 +3,7 @@ run-name: Check TG WS Proxy, zapret2 and NFQWS2-Keenetic releases
 
 on:
   schedule:
-    - cron: '17 5 * * *'
+    - cron: '17 * * * *'
   workflow_dispatch:
 
 permissions:
