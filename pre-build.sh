@@ -35,10 +35,16 @@ if [[ ! -f "$ZAPRET2_DIR/Makefile" ]]; then
     exit 1
 fi
 
-if ! grep -q '^SRC_VER = 1.0.9$' "$ZAPRET2_DIR/Makefile"; then
-    echo "ERROR: expected Padavan zapret2 v1.0.9 source recipe."
+ZAPRET2_VERSION="${ZAPRET2_VERSION:-1.0.9}"
+if [[ ! "$ZAPRET2_VERSION" =~ ^[0-9]+([.][0-9]+)*$ ]]; then
+    echo "ERROR: invalid zapret2 version: $ZAPRET2_VERSION"
     exit 1
 fi
+sed -i "s/^SRC_VER = .*/SRC_VER = $ZAPRET2_VERSION/" "$ZAPRET2_DIR/Makefile"
+grep -q "^SRC_VER = $ZAPRET2_VERSION$" "$ZAPRET2_DIR/Makefile" || {
+    echo "ERROR: could not pin zapret2 v$ZAPRET2_VERSION"
+    exit 1
+}
 
 if [[ ! -s "$NFQWS2_PATCH" ]]; then
     echo "ERROR: nfqws2-keenetic fastpath patch not found: $NFQWS2_PATCH"
@@ -49,7 +55,11 @@ install -m 0644 "$NFQWS2_PATCH" "$ZAPRET2_DIR/patches/001-tls-reasm-fastpath.pat
 
 # Runtime blobs referenced by the nfqws2-keenetic TCP/QUIC profile.
 # Pin the upstream source revision for reproducible firmware builds.
-BLOB_REV="65bf522639ab2bf7e295cdbac47b59177ba92805"
+BLOB_REV="${NFQWS2_REF:-65bf522639ab2bf7e295cdbac47b59177ba92805}"
+if [[ ! "$BLOB_REV" =~ ^[0-9a-f]{40}$ ]]; then
+    echo "ERROR: NFQWS2_REF must be an immutable 40-character commit SHA."
+    exit 1
+fi
 BLOB_DIR="padavan-ng/trunk/user/zapret/config/strategy2/blobs"
 mkdir -p "$BLOB_DIR"
 
@@ -124,4 +134,4 @@ if ! grep -q '^dir_y[[:space:]]*+= tgwsproxy' padavan-ng/trunk/user/Makefile; th
 fi
 echo "TG WS Proxy ${TGWS_VERSION}: verified MIPSel binary staged for Padavan."
 
-echo "Archer C5 v4: NFQUEUE, NFQWS2 fastpath workaround and runtime blobs enabled."
+echo "Archer C5 v4: zapret2 v${ZAPRET2_VERSION}, NFQWS2 ${NFQWS2_VERSION:-pinned}, fastpath workaround and verified runtime blobs enabled."
