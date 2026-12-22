@@ -106,6 +106,13 @@ jobs:
         esac
         wget -qO- "${{ env.PADAVAN_TOOLCHAIN_URL }}" | tar -C padavan-ng $ARCH -xf - || :
 
+    - name: Install Rust cross-build toolchain for TG WS Proxy
+      run: |
+        set -euo pipefail
+        rustup toolchain install 1.97.0 --profile minimal
+        rustup toolchain install nightly-2026-09-01 --profile minimal --component rust-src
+        cargo +1.97.0 install cross --git https://github.com/cross-rs/cross --rev 8c1a8aa4b661711f4b7b6ac07c2e8929ce2f7d27 --locked
+
     - name: Run custom pre-build script
       run: |
         if [[ -f pre-build.sh ]]; then
