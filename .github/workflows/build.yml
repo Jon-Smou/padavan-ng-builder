@@ -9,6 +9,7 @@ on:
       - build/tl-c5-v4-nfqws2-lean
       - feature/tgwsproxy-archer-c5-v4
       - feature/tgwsproxy-native-ui
+      - 'release/*'
     tags:
       - 'v*.*.*'
 
@@ -48,8 +49,14 @@ jobs:
 
     - name: Set TG WS Proxy release source
       run: |
-        if [[ "$GITHUB_REF" == refs/tags/v* ]]; then
-          echo "TGWS_VERSION=${GITHUB_REF_NAME#v}" >> "$GITHUB_ENV"
+        if [[ "$GITHUB_REF" == refs/tags/v* || "$GITHUB_REF" == refs/heads/release/v* ]]; then
+          if [[ "$GITHUB_REF" == refs/heads/release/* ]]; then
+            TGWS_VERSION="${GITHUB_REF_NAME#release/}"
+          else
+            TGWS_VERSION="$GITHUB_REF_NAME"
+          fi
+          TGWS_VERSION="${TGWS_VERSION#v}"
+          echo "TGWS_VERSION=$TGWS_VERSION" >> "$GITHUB_ENV"
           echo "TGWS_REPO=Jon-Smou/tg-ws-keenetic" >> "$GITHUB_ENV"
         else
           echo "TGWS_VERSION=2.3.1" >> "$GITHUB_ENV"
@@ -195,7 +202,7 @@ jobs:
           retention-days: 7
 
   publish-padavan-image:
-    if: startsWith(github.ref, 'refs/tags/v')
+    if: startsWith(github.ref, 'refs/tags/v') || startsWith(github.ref, 'refs/heads/release/v')
     needs: build
     runs-on: ubuntu-24.04
     permissions:
@@ -217,11 +224,20 @@ jobs:
         sha256sum dist/padavan-TL_C5-V4.bin > dist/SHA256SUMS
         printf 'Board=TL_C5-V4\nTGWS_VERSION=%s\nSOURCE_COMMIT=%s\n' "$TGWS_VERSION" "$PADAVAN_COMMIT" > dist/BUILDINFO
 
+    - name: Resolve release tag
+      run: |
+        if [[ "$GITHUB_REF" == refs/heads/release/* ]]; then
+          echo "RELEASE_TAG=${GITHUB_REF_NAME#release/}" >> "$GITHUB_ENV"
+        else
+          echo "RELEASE_TAG=$GITHUB_REF_NAME" >> "$GITHUB_ENV"
+        fi
+
     - name: Publish firmware release
       uses: softprops/action-gh-release@v3
       with:
-        tag_name: ${{ github.ref_name }}
-        name: Archer C5 v4 firmware with TG WS Proxy ${{ github.ref_name }}
+        tag_name: ${{ env.RELEASE_TAG }}
+        target_commitish: ${{ github.sha }}
+        name: Archer C5 v4 firmware with TG WS Proxy ${{ env.RELEASE_TAG }}
         files: dist/*
         overwrite_files: true
         fail_on_unmatched_files: true
