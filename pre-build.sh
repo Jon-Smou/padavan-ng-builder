@@ -96,24 +96,41 @@ BLOBS
 
 
 # TG WS Proxy for Archer C5 v4 (MIPS little-endian).
-# The upstream archive is pinned by SHA-256; only the binary is installed.
-TGWS_VERSION="${TGWS_VERSION:-2.3.1}"
-TGWS_REPO="${TGWS_REPO:-Omn1z/tg-ws-keenetic}"
-TGWS_ARCHIVE="tgwsproxy-mipsel.tar.gz"
-TGWS_BASE="https://github.com/${TGWS_REPO}/releases/download/v${TGWS_VERSION}"
-TGWS_TMP="$(mktemp -d)"
-trap 'rm -rf "$TGWS_TMP"' EXIT
-wget -q --tries=5 --timeout=30 -O "$TGWS_TMP/SHA256SUMS" "$TGWS_BASE/SHA256SUMS"
-TGWS_SHA256="$(awk '$2 == "'"${TGWS_ARCHIVE}"'" { print $1 }' "$TGWS_TMP/SHA256SUMS")"
-if [[ ! "$TGWS_SHA256" =~ ^[0-9a-fA-F]{64}$ ]]; then
-    echo "ERROR: no valid SHA256 for ${TGWS_ARCHIVE} in release v${TGWS_VERSION}"
+# Build from the tagged source in this firmware workflow; no standalone TGWS release assets.
+TGWS_VERSION="${TGWS_VERSION:-2.3.4}"
+if [[ ! "$TGWS_VERSION" =~ ^[0-9]+([.][0-9]+)*$ ]]; then
+    echo "ERROR: invalid TG WS Proxy version: $TGWS_VERSION"
     exit 1
 fi
-wget -q --tries=5 --timeout=30 -O "$TGWS_TMP/$TGWS_ARCHIVE" "$TGWS_BASE/$TGWS_ARCHIVE"
-echo "$TGWS_SHA256  $TGWS_TMP/$TGWS_ARCHIVE" | sha256sum -c -
-tar -tzf "$TGWS_TMP/$TGWS_ARCHIVE" >/dev/null
-mkdir -p padavan-ng/trunk/user/tgwsproxy
-cat > padavan-ng/trunk/user/tgwsproxy/Makefile <<'TGWS_MAKE'
+TGWS_TMP="$(mktemp -d)"
+trap 'rm -rf "$TGWS_TMP"' EXIT
+git clone --depth 1 --branch "v${TGWS_VERSION}" https://github.com/Jon-Smou/tg-ws-keenetic.git "$TGWS_TMP/src"
+SRC_VERSION="$(sed -n 's/^version = "\([^"]*\)"/\1/p' "$TGWS_TMP/src/Cargo.toml" | head -n1)"
+[[ "$SRC_VERSION" == "$TGWS_VERSION" ]] || {
+    echo "ERROR: TG WS source version mismatch (expected $TGWS_VERSION, got $SRC_VERSION)"
+    exit 1
+}
+
+export TGWS_ARCH=mipsel
+export QEMU_CPU=24Kc
+export RUSTFLAGS='-C target-feature=+crt-static -C link-self-contained=no -C link-arg=-lgcc'
+export SOURCE_DATE_EPOCH
+SOURCE_DATE_EPOCH="$(git -C "$TGWS_TMP/src" log -1 --format=%ct)"
+cd "$TGWS_TMP/src"
+cross +nightly-2026-09-01 build --locked --release --target mipsel-unknown-linux-musl
+cross +nightly-2026-09-01 run --locked --release --target mipsel-unknown-linux-musl -- --version
+TGWS_BIN="target/mipsel-unknown-linux-musl/release/tgwsproxy"
+[[ -s "$TGWS_BIN" ]] || { echo "ERROR: TG WS binary missing after source build"; exit 1; }
+if readelf -l "$TGWS_BIN" | grep -q 'INTERP'; then
+    echo "ERROR: TG WS binary is dynamically linked (ELF interpreter present)"
+    exit 1
+fi
+if readelf -d "$TGWS_BIN" | grep -q 'NEEDED'; then
+    echo "ERROR: TG WS binary has dynamic library dependencies"
+    exit 1
+fi
+mkdir -p "$GITHUB_WORKSPACE/padavan-ng/trunk/user/tgwsproxy"
+cat > "$GITHUB_WORKSPACE/padavan-ng/trunk/user/tgwsproxy/Makefile" <<'TGWS_MAKE'
 all:
 	@test -s tgwsproxy || { echo "TG WS Proxy binary missing; run pre-build.sh first."; exit 1; }
 	@chmod 0755 tgwsproxy
@@ -125,19 +142,10 @@ romfs:
 clean:
 	@true
 TGWS_MAKE
-tar -xzf "$TGWS_TMP/$TGWS_ARCHIVE" -C "$TGWS_TMP"
-TGWS_BIN="$(find "$TGWS_TMP" -type f -name tgwsproxy -perm /111 | head -n1)"
-if [[ -z "$TGWS_BIN" ]]; then
-    TGWS_BIN="$(find "$TGWS_TMP" -type f -name tgwsproxy | head -n1)"
+install -m 0755 "$TGWS_BIN" "$GITHUB_WORKSPACE/padavan-ng/trunk/user/tgwsproxy/tgwsproxy"
+if ! grep -q '^dir_y[[:space:]]*+= tgwsproxy' "$GITHUB_WORKSPACE/padavan-ng/trunk/user/Makefile"; then
+    sed -i '/^ifneq (,$(filter y,$(CONFIG_FIRMWARE_INCLUDE_ZAPRET)/i dir_y += tgwsproxy' "$GITHUB_WORKSPACE/padavan-ng/trunk/user/Makefile"
 fi
-if [[ -z "$TGWS_BIN" || ! -s "$TGWS_BIN" ]]; then
-    echo "ERROR: tgwsproxy binary not found in pinned release archive."
-    exit 1
-fi
-install -m 0755 "$TGWS_BIN" padavan-ng/trunk/user/tgwsproxy/tgwsproxy
-if ! grep -q '^dir_y[[:space:]]*+= tgwsproxy' padavan-ng/trunk/user/Makefile; then
-    sed -i '/^ifneq (,$(filter y,$(CONFIG_FIRMWARE_INCLUDE_ZAPRET)/i dir_y += tgwsproxy' padavan-ng/trunk/user/Makefile
-fi
-echo "TG WS Proxy ${TGWS_VERSION}: verified MIPSel binary staged for Padavan."
-
+cd "$GITHUB_WORKSPACE"
+echo "TG WS Proxy ${TGWS_VERSION}: built from source for MIPSel and staged in Padavan."
 echo "Archer C5 v4: zapret2 v${ZAPRET2_VERSION}, NFQWS2 ${NFQWS2_VERSION:-pinned}, fastpath workaround and verified runtime blobs enabled."
