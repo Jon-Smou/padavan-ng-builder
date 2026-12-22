@@ -244,6 +244,24 @@ jobs:
     permissions:
       contents: write
     steps:
+    - name: Resolve release metadata
+      run: |
+        set -euo pipefail
+        TGWS_VERSION='${{ inputs.tgws_version }}'
+        ZAPRET2_VERSION='${{ inputs.zapret2_version }}'
+        NFQWS2_VERSION='${{ inputs.nfqws2_version }}'
+        NFQWS2_REF='${{ inputs.nfqws2_ref }}'
+        if [[ "$GITHUB_REF" == refs/tags/v* || "$GITHUB_REF" == refs/heads/release/v* ]]; then
+          if [[ "$GITHUB_REF" == refs/heads/release/* ]]; then TGWS_VERSION="${GITHUB_REF_NAME#release/}"; else TGWS_VERSION="$GITHUB_REF_NAME"; fi
+          TGWS_VERSION="${TGWS_VERSION#v}"
+        fi
+        : "${TGWS_VERSION:=2.3.2}"
+        : "${ZAPRET2_VERSION:=1.0.9}"
+        : "${NFQWS2_VERSION:=1.6.2}"
+        : "${NFQWS2_REF:=65bf522639ab2bf7e295cdbac47b59177ba92805}"
+        PADAVAN_COMMIT=$(sed -n 's/^PADAVAN_COMMIT=//p' variables | head -n1)
+        { echo "TGWS_VERSION=$TGWS_VERSION"; echo "ZAPRET2_VERSION=$ZAPRET2_VERSION"; echo "NFQWS2_VERSION=$NFQWS2_VERSION"; echo "NFQWS2_REF=$NFQWS2_REF"; echo "PADAVAN_COMMIT=$PADAVAN_COMMIT"; } >> "$GITHUB_ENV"
+
     - name: Download firmware artifact
       uses: actions/download-artifact@v8
       with:
