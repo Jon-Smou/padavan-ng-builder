@@ -105,8 +105,8 @@ jobs:
         for cfg in "${configs[@]}"; do
             cp -f "$cfg" padavan-ng/trunk/.config
             echo "::group::Build $(basename "$cfg" .config)"
-            sed -i 's|\\r$||g' padavan-ng/trunk/.config
-            . <(grep -hE '^\\s*CONFIG_(VENDOR|FIRMWARE_PRODUCT_ID)=' padavan-ng/trunk/.config)
+            sed -i 's|\r$||g' padavan-ng/trunk/.config
+            . <(grep -hE '^\s*CONFIG_(VENDOR|FIRMWARE_PRODUCT_ID)=' padavan-ng/trunk/.config)
 
             # Remove old images so a failed build cannot publish a stale firmware.
             rm -f padavan-ng/trunk/images/*.trx padavan-ng/trunk/images/*.bin
@@ -133,10 +133,10 @@ jobs:
             rm -f "$TEMP_LOG"
             popd
 
-            mapfile -t fw_files < <(find padavan-ng/trunk/images -maxdepth 1 -type f \\( -iname '*.trx' -o -iname '*.bin' \\) -printf '%p\\n')
+            mapfile -t fw_files < <(find padavan-ng/trunk/images -maxdepth 1 -type f \( -iname '*.trx' -o -iname '*.bin' \) -printf '%p\n')
             if (( ${#fw_files[@]} != 1 )); then
               echo "ERROR: expected exactly one fresh firmware image, found ${#fw_files[@]}"
-              printf '%s\\n' "${fw_files[@]}"
+              printf '%s\n' "${fw_files[@]}"
               exit 1
             fi
 
