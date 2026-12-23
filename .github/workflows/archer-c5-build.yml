@@ -2,10 +2,6 @@ name: Archer C5 v4 firmware
 "on":
   workflow_dispatch:
     inputs:
-      tgws_version:
-        description: TG WS Proxy version without v
-        required: false
-        default: "2.3.4"
       zapret2_version:
         description: zapret2 version without v
         required: false
@@ -52,26 +48,23 @@ jobs:
       - name: Resolve component versions
         run: |
           set -euo pipefail
-          TGWS_VERSION="${{ inputs.tgws_version }}"
           ZAPRET2_VERSION="${{ inputs.zapret2_version }}"
           NFQWS2_VERSION="${{ inputs.nfqws2_version }}"
           NFQWS2_REF="${{ inputs.nfqws2_ref }}"
-          : "${TGWS_VERSION:=2.3.4}"
           : "${ZAPRET2_VERSION:=1.0.9}"
           : "${NFQWS2_VERSION:=1.6.2}"
           : "${NFQWS2_REF:=65bf522639ab2bf7e295cdbac47b59177ba92805}"
           [[ "$NFQWS2_REF" =~ ^[0-9a-f]{40}$ ]]
-          for v in "$TGWS_VERSION" "$ZAPRET2_VERSION" "$NFQWS2_VERSION"; do
+          for v in "$ZAPRET2_VERSION" "$NFQWS2_VERSION"; do
             [[ "$v" =~ ^[0-9]+([.][0-9]+)*$ ]]
           done
           {
-            echo "TGWS_VERSION=$TGWS_VERSION"
             echo "ZAPRET2_VERSION=$ZAPRET2_VERSION"
             echo "NFQWS2_VERSION=$NFQWS2_VERSION"
             echo "NFQWS2_REF=$NFQWS2_REF"
           } >> "$GITHUB_ENV"
 
-      - name: Download Padavan source and toolchain
+      - name: Download verified Build 90 source and toolchain
         run: |
           set -euo pipefail
           git config --global --add safe.directory '*'
@@ -85,14 +78,7 @@ jobs:
             *) echo "Unsupported toolchain archive"; exit 1 ;;
           esac
 
-      - name: Install Rust cross compiler
-        run: |
-          set -euo pipefail
-          rustup toolchain install 1.97.0 --profile minimal
-          rustup toolchain install nightly-2026-09-01 --profile minimal --component rust-src
-          cargo +1.97.0 install cross --git https://github.com/cross-rs/cross --rev 8c1a8aa4b661711f4b7b6ac07c2e8929ce2f7d27 --locked
-
-      - name: Prepare NFQWS2 and build TG WS Proxy
+      - name: Prepare NFQWS2 and zapret2 only
         run: |
           set -euo pipefail
           bash -n ./pre-build.sh
@@ -115,7 +101,6 @@ jobs:
           for cfg in "${configs[@]}"; do
             cp -f "$cfg" padavan-ng/trunk/.config
             sed -i 's|\r$||g' padavan-ng/trunk/.config
-            # shellcheck disable=SC1090
             . <(grep -E '^CONFIG_(VENDOR|FIRMWARE_PRODUCT_ID)=' padavan-ng/trunk/.config)
             pushd padavan-ng/trunk
             TEMP_LOG=$(mktemp)
@@ -151,15 +136,14 @@ jobs:
           image_name="padavan-TL_C5-V4.${image_ext}"
           cp "${images[0]}" "dist/$image_name"
           (cd dist && sha256sum "$image_name" > SHA256SUMS)
-          printf 'Board=TL_C5-V4\nTGWS_VERSION=%s\nZAPRET2_VERSION=%s\nNFQWS2_VERSION=%s\nNFQWS2_REF=%s\nFIRMWARE_SOURCE_COMMIT=%s\nBUILDER_COMMIT=%s\n' \
-            "$TGWS_VERSION" "$ZAPRET2_VERSION" "$NFQWS2_VERSION" "$NFQWS2_REF" "$PADAVAN_COMMIT" "$GITHUB_SHA" > dist/BUILDINFO
+          printf 'Board=TL_C5-V4\nZAPRET2_VERSION=%s\nNFQWS2_VERSION=%s\nNFQWS2_REF=%s\nFIRMWARE_SOURCE_COMMIT=%s\nBUILDER_COMMIT=%s\n' \
+            "$ZAPRET2_VERSION" "$NFQWS2_VERSION" "$NFQWS2_REF" "$PADAVAN_COMMIT" "$GITHUB_SHA" > dist/BUILDINFO
 
       - name: Publish firmware release
-        if: github.event_name == 'workflow_dispatch'
         uses: softprops/action-gh-release@v3
         with:
-          tag_name: auto-tgws${{ inputs.tgws_version || '2.3.4' }}-zapret${{ inputs.zapret2_version || '1.0.9' }}-nfqws${{ inputs.nfqws2_version || '1.6.2' }}
-          name: Archer C5 v4 firmware with TG WS Proxy
+          tag_name: auto-zapret${{ inputs.zapret2_version || '1.0.9' }}-nfqws2-${{ inputs.nfqws2_version || '1.6.2' }}
+          name: Archer C5 v4 firmware — NFQWS2 + zapret2
           target_commitish: ${{ github.sha }}
           files: dist/*
           overwrite_files: true
@@ -168,12 +152,11 @@ jobs:
       - name: Upload firmware artifact
         uses: actions/upload-artifact@v7
         with:
-          name: Archer-C5-v4-firmware
+          name: Archer-C5-v4-NFQWS2-zapret2
           path: dist/*
           retention-days: 7
 
       - name: Record successfully built upstream versions
-        if: github.event_name == 'workflow_dispatch'
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
@@ -181,7 +164,6 @@ jobs:
           git fetch origin automation/archer-c5-v4-auto-firmware
           git checkout -B automation/archer-c5-v4-auto-firmware FETCH_HEAD
           cat > upstream.lock <<EOF
-          TGWS_VERSION=$TGWS_VERSION
           ZAPRET2_VERSION=$ZAPRET2_VERSION
           NFQWS2_VERSION=$NFQWS2_VERSION
           NFQWS2_REF=$NFQWS2_REF
@@ -190,6 +172,6 @@ jobs:
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git add upstream.lock
           if ! git diff --cached --quiet; then
-            git commit -m "chore: record validated upstream component versions"
+            git commit -m "chore: record validated NFQWS2 and zapret2 versions"
             git push origin HEAD:automation/archer-c5-v4-auto-firmware
           fi
