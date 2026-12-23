@@ -6,6 +6,7 @@ on:
   push:
     branches:
       - build/tl-c5-v4-nfqws2-lean
+      - feature/archer-c5-v4-russia-doh-dot
 
 jobs:
   build:
