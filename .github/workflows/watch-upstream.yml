@@ -1,5 +1,5 @@
-name: Watch upstream releases
-run-name: Check TG WS Proxy, zapret2 and NFQWS2-Keenetic releases
+name: Watch upstream NFQWS2 and zapret2 releases
+run-name: Check NFQWS2-Keenetic and zapret2 releases
 
 on:
   push:
@@ -31,37 +31,25 @@ jobs:
           set -euo pipefail
           api='https://api.github.com/repos'
           source automation/upstream.lock
-          OLD_TGWS_VERSION=$TGWS_VERSION
           OLD_ZAPRET2_VERSION=$ZAPRET2_VERSION
           OLD_NFQWS2_VERSION=$NFQWS2_VERSION
           OLD_NFQWS2_REF=$NFQWS2_REF
           release_tag() {
             gh api "$api/$1/releases?per_page=30" --jq '[.[] | select(.draft == false and .prerelease == false) | .tag_name][0]'
           }
-          TGWS_TAG=$(release_tag Jon-Smou/tg-ws-keenetic)
           ZAPRET_TAG=$(release_tag bol-van/zapret2)
           NFQWS_TAG=$(release_tag nfqws/nfqws2-keenetic)
-          for tag in "$TGWS_TAG" "$ZAPRET_TAG" "$NFQWS_TAG"; do
+          for tag in "$ZAPRET_TAG" "$NFQWS_TAG"; do
             [[ "$tag" =~ ^v[0-9]+([.][0-9]+)*$ ]] || { echo "Unexpected stable release tag: $tag"; exit 1; }
           done
-          NEW_TGWS_VERSION=${TGWS_TAG#v}
-          # v2.3.3 still contains the router updater UI/API. Do not build it;
-          # wait for the cleaned, tested v2.3.4 baseline before auto-publishing.
-          if [[ "$(printf '%s\n' '2.3.4' "$NEW_TGWS_VERSION" | sort -V | head -n1)" != "2.3.4" ]]; then
-            echo "TG WS Proxy v$NEW_TGWS_VERSION predates the updater-free v2.3.4 baseline; skipping this cycle."
-            echo "changed=false" >> "$GITHUB_OUTPUT"
-            exit 0
-          fi
           NEW_ZAPRET2_VERSION=${ZAPRET_TAG#v}
           NEW_NFQWS2_VERSION=${NFQWS_TAG#v}
           NEW_NFQWS2_REF=$(gh api "$api/nfqws/nfqws2-keenetic/commits/$NFQWS_TAG" --jq .sha)
           [[ "$NEW_NFQWS2_REF" =~ ^[0-9a-f]{40}$ ]] || { echo 'Could not resolve NFQWS2 release to immutable commit'; exit 1; }
-          echo "TGWS_VERSION=$NEW_TGWS_VERSION" >> "$GITHUB_OUTPUT"
           echo "ZAPRET2_VERSION=$NEW_ZAPRET2_VERSION" >> "$GITHUB_OUTPUT"
           echo "NFQWS2_VERSION=$NEW_NFQWS2_VERSION" >> "$GITHUB_OUTPUT"
           echo "NFQWS2_REF=$NEW_NFQWS2_REF" >> "$GITHUB_OUTPUT"
           changed=false
-          [[ "$NEW_TGWS_VERSION" == "$OLD_TGWS_VERSION" ]] || changed=true
           [[ "$NEW_ZAPRET2_VERSION" == "$OLD_ZAPRET2_VERSION" ]] || changed=true
           [[ "$NEW_NFQWS2_VERSION" == "$OLD_NFQWS2_VERSION" ]] || changed=true
           [[ "$NEW_NFQWS2_REF" == "$OLD_NFQWS2_REF" ]] || changed=true
@@ -73,9 +61,7 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           set -euo pipefail
-          cd automation
           gh workflow run archer-c5-build.yml --ref automation/archer-c5-v4-auto-firmware \
-            --field tgws_version='${{ steps.versions.outputs.TGWS_VERSION }}' \
             --field zapret2_version='${{ steps.versions.outputs.ZAPRET2_VERSION }}' \
             --field nfqws2_version='${{ steps.versions.outputs.NFQWS2_VERSION }}' \
             --field nfqws2_ref='${{ steps.versions.outputs.NFQWS2_REF }}'
