@@ -8,6 +8,7 @@ on:
       - build/keenetic-start-nfqws2
       - build/keenetic-start-nfqws2-fix
       - build/keenetic-start-russia-ui
+      - build/keenetic-start-logo-fix
   workflow_dispatch:
     inputs:
       tgws_version:
