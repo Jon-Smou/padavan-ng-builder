@@ -44,20 +44,16 @@ jobs:
           gh api --paginate "repos/$GITHUB_REPOSITORY/actions/runs?per_page=100" --jq '.workflow_runs' | jq -s 'add' > /tmp/cleanup-plan/runs.json
           gh api --paginate "repos/$GITHUB_REPOSITORY/actions/artifacts?per_page=100" --jq '.artifacts' | jq -s 'add' > /tmp/cleanup-plan/artifacts.json
 
-          # These are the only protected builder branches. main/master are always protected too.
           PROTECTED_BRANCHES='["main","master","automation/archer-c5-v4-auto-firmware","build/keenetic-4g3-doh-dot","build/keenetic-4g3-jon-smou-reference90","build/keenetic-start-logo-fix","feature/archer-c5-v4-russia-doh-dot"]'
-          # Exact known-good reference runs and artifacts: Archer #90, Keenetic 4G III #93, Start #99.
           KEEP_RUN_IDS='[51307428316,51358106563,51372088181,51410777616]'
           KEEP_ARTIFACT_IDS='[17651218623,17651892170,17673347760,17674361112,17679173081,17680580528,17696321226,17697015337]'
 
-          # Keep the latest successful run on every protected firmware/automation branch.
-          # Keep the latest three runs per workflow on main, plus this preview/delete run itself.
           jq --argjson protected "$PROTECTED_BRANCHES" \
              --argjson fixed "$KEEP_RUN_IDS" \
              --argjson current "$CURRENT_RUN_ID" '
             (
               [.[] | select(.head_branch as $b | ($protected | index($b)) != null)
-                    | select(.conclusion == "success")] 
+                    | select(.conclusion == "success")]
               | group_by(.head_branch) | map(sort_by(.created_at) | last.id)
             ) as $protected_latest
             |
@@ -71,24 +67,18 @@ jobs:
             | unique
           ' /tmp/cleanup-plan/runs.json > /tmp/cleanup-plan/keep-runs.json
 
-          # Only the two explicitly reviewed obsolete Start branches may be deleted.
-          # Unknown branches (including build/keenetic-start-nfqws2) are preserved.
           printf '%s\n' build/keenetic-start-nfqws2-fix build/keenetic-start-russia-ui \
             > /tmp/cleanup-plan/branch-allowlist.txt
           jq -r --slurpfile allow /tmp/cleanup-plan/branch-allowlist.txt '
             .[] | .name | select(. as $name | ($allow[0] | index($name)) != null)
           ' /tmp/cleanup-plan/branches-pages.json > /tmp/cleanup-plan/delete-branches.txt
 
-          # Completed runs not in the keep list are removable. Never touch in-progress runs.
           jq -r --slurpfile keep /tmp/cleanup-plan/keep-runs.json '
             .[] | select(.status == "completed")
                 | select((.id as $id | ($keep[0] | index($id))) == null)
                 | .id
           ' /tmp/cleanup-plan/runs.json > /tmp/cleanup-plan/delete-runs.txt
 
-          # Delete linked artifacts only when their workflow run is completed and is
-          # explicitly present in delete-runs.txt. Never delete artifacts from active runs.
-          # Unlinked artifacts are skipped except for the four reviewed obsolete Start #97/#98 IDs.
           jq -r --slurpfile runs /tmp/cleanup-plan/delete-runs.txt \
                 --argjson fixed "$KEEP_ARTIFACT_IDS" '
             .[] |
@@ -104,7 +94,6 @@ jobs:
             | .id
           ' /tmp/cleanup-plan/artifacts.json > /tmp/cleanup-plan/delete-artifacts.txt
 
-          # These IDs were already matched to obsolete Build #97 and #98 in the earlier audit.
           printf '%s\n' 17688902971 17689621815 17694496072 17694196573 >> /tmp/cleanup-plan/delete-artifacts.txt
           sort -u -o /tmp/cleanup-plan/delete-artifacts.txt /tmp/cleanup-plan/delete-artifacts.txt
 
@@ -125,8 +114,8 @@ jobs:
           sed 's/^/  artifact /' /tmp/cleanup-plan/delete-artifacts.txt
           echo
           echo "Branches outside the reviewed deletion allowlist are preserved."
-echo "Artifacts without run metadata (not deleted automatically, except explicitly reviewed #97/#98 IDs):"
-          jq -r --slurpfile keep /tmp/cleanup-plan/keep-runs.json --argjson fixed "$KEEP_ARTIFACT_IDS" '
+          echo "Artifacts without run metadata (not deleted automatically, except explicitly reviewed #97/#98 IDs):"
+          jq -r --argjson fixed "$KEEP_ARTIFACT_IDS" '
             .[] | select(.workflow_run.id == null)
                 | select((.id as $id | ($fixed | index($id))) == null)
                 | "  REVIEW  " + (.id|tostring) + "  " + .name
@@ -146,8 +135,6 @@ echo "Artifacts without run metadata (not deleted automatically, except explicit
           set -euo pipefail
           [[ "$GITHUB_REPOSITORY" == "Jon-Smou/padavan-ng-builder" ]] || exit 1
 
-          # Apply the exact plan generated in the preceding step.
-          # Do not silently continue on API errors other than 404 (already absent).
           delete_api() {
             local url="$1"
             local label="$2"
