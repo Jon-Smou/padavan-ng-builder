@@ -73,7 +73,7 @@ jobs:
 
           # Branches outside the explicit protection list are cleanup candidates.
           jq -r --argjson protected "$PROTECTED_BRANCHES" '
-            .[] | .name | select(($protected | index(.)) == null)
+            .[] | .name | select(. as $name | ($protected | index($name)) == null)
           ' /tmp/cleanup-plan/branches-pages.json > /tmp/cleanup-plan/delete-branches.txt
 
           # Completed runs not in the keep list are removable. Never touch in-progress runs.
@@ -142,7 +142,7 @@ jobs:
           set -euo pipefail
           [[ "$GITHUB_REPOSITORY" == "Jon-Smou/padavan-ng-builder" ]] || exit 1
 
-          # Rebuild the plan immediately before deletion, using the same protected rules.
+          # Apply the exact plan generated in the preceding step.
           # Do not silently continue on API errors other than 404 (already absent).
           delete_api() {
             local url="$1"
