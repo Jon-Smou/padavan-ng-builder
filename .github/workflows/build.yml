@@ -1,4 +1,5 @@
 name: Build firmware
+# Russia-specific Archer C5 v4 build branch
 run-name: "Build firmware #${{ github.run_number }}"
 
 on:
