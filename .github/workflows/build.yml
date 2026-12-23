@@ -7,6 +7,7 @@ on:
     branches:
       - build/tl-c5-v4-nfqws2-lean
       - build/keenetic-4g3-nfqws2
+      - build/keenetic-4g3-doh-dot
 
 # Keep one firmware build per target branch; a newer commit supersedes an older run.
 concurrency:
