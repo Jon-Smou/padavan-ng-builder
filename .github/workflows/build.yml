@@ -5,6 +5,7 @@ on:
   push:
     branches:
       - automation/archer-c5-v4-auto-firmware
+      - build/keenetic-start-russia-ui
   workflow_dispatch:
     inputs:
       tgws_version:
