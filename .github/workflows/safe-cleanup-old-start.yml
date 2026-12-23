@@ -45,10 +45,10 @@ jobs:
           gh api --paginate "repos/$GITHUB_REPOSITORY/actions/artifacts?per_page=100" --jq '.artifacts' | jq -s 'add' > /tmp/cleanup-plan/artifacts.json
 
           # These are the only protected builder branches. main/master are always protected too.
-          PROTECTED_BRANCHES='["main","master","automation/archer-c5-v4-auto-firmware","build/keenetic-4g3-doh-dot","build/keenetic-start-logo-fix","feature/archer-c5-v4-russia-doh-dot"]'
+          PROTECTED_BRANCHES='["main","master","automation/archer-c5-v4-auto-firmware","build/keenetic-4g3-doh-dot","build/keenetic-4g3-jon-smou-reference90","build/keenetic-start-logo-fix","feature/archer-c5-v4-russia-doh-dot"]'
           # Exact known-good reference runs and artifacts: Archer #90, Keenetic 4G III #93, Start #99.
-          KEEP_RUN_IDS='[51307428316,51372088181,51410777616]'
-          KEEP_ARTIFACT_IDS='[17651218623,17651892170,17679173081,17680580528,17696321226,17697015337]'
+          KEEP_RUN_IDS='[51307428316,51358106563,51372088181,51410777616]'
+          KEEP_ARTIFACT_IDS='[17651218623,17651892170,17673347760,17674361112,17679173081,17680580528,17696321226,17697015337]'
 
           # Keep the latest successful run on every protected firmware/automation branch.
           # Keep the latest three runs per workflow on main, plus this preview/delete run itself.
@@ -182,6 +182,7 @@ jobs:
           echo "- main / master"
           echo "- automation/archer-c5-v4-auto-firmware"
           echo "- build/keenetic-4g3-doh-dot (Keenetic 4G III #93)"
+          echo "- build/keenetic-4g3-jon-smou-reference90 (successful Build #92; preserved pending review)"
           echo "- build/keenetic-start-logo-fix (Keenetic Start #99)"
           echo "- feature/archer-c5-v4-russia-doh-dot (Archer C5 v4 #90)"
           echo "Exact reference runs/artifacts are also excluded from deletion."
