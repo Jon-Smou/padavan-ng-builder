@@ -68,8 +68,8 @@ jobs:
           ' /tmp/cleanup-plan/runs.json > /tmp/cleanup-plan/keep-runs.json
 
           printf '%s\n' build/keenetic-start-nfqws2-fix build/keenetic-start-russia-ui \
-            > /tmp/cleanup-plan/branch-allowlist.txt
-          jq -r --slurpfile allow /tmp/cleanup-plan/branch-allowlist.txt '
+            | jq -Rsc 'split("\n") | map(select(length > 0))' > /tmp/cleanup-plan/branch-allowlist.json
+          jq -r --slurpfile allow /tmp/cleanup-plan/branch-allowlist.json '
             .[] | .name | select(. as $name | ($allow[0] | index($name)) != null)
           ' /tmp/cleanup-plan/branches-pages.json > /tmp/cleanup-plan/delete-branches.txt
 
@@ -78,8 +78,10 @@ jobs:
                 | select((.id as $id | ($keep[0] | index($id))) == null)
                 | .id
           ' /tmp/cleanup-plan/runs.json > /tmp/cleanup-plan/delete-runs.txt
+          jq -Rsc 'split("\n") | map(select(length > 0) | tonumber)' \
+            /tmp/cleanup-plan/delete-runs.txt > /tmp/cleanup-plan/delete-runs.json
 
-          jq -r --slurpfile runs /tmp/cleanup-plan/delete-runs.txt \
+          jq -r --slurpfile runs /tmp/cleanup-plan/delete-runs.json \
                 --argjson fixed "$KEEP_ARTIFACT_IDS" '
             .[] |
             select(
