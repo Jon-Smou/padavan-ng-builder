@@ -63,7 +63,14 @@ jobs:
               | map(sort_by(.created_at) | reverse | .[:3][] | .id)
             ) as $main_latest
             |
-            ($fixed + $protected_latest + $main_latest + [$current])
+            (
+              [.[] | select(
+                .head_branch == "automation/archer-c5-v4-auto-firmware"
+                or .head_branch == "build/keenetic-start-nfqws2"
+              ) | .id]
+            ) as $preserve_all_branch_runs
+            |
+            ($fixed + $protected_latest + $main_latest + $preserve_all_branch_runs + [$current])
             | unique
           ' /tmp/cleanup-plan/runs.json > /tmp/cleanup-plan/keep-runs.json
 
