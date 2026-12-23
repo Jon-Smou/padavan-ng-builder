@@ -40,7 +40,7 @@ jobs:
           }
 
           mkdir -p /tmp/cleanup-plan
-          gh api --paginate "repos/$GITHUB_REPOSITORY/branches?per_page=100" > /tmp/cleanup-plan/branches-pages.json
+          gh api --paginate "repos/$GITHUB_REPOSITORY/branches?per_page=100" --jq '.[]' | jq -s '.' > /tmp/cleanup-plan/branches-pages.json
           gh api --paginate "repos/$GITHUB_REPOSITORY/actions/runs?per_page=100" --jq '.workflow_runs' | jq -s 'add' > /tmp/cleanup-plan/runs.json
           gh api --paginate "repos/$GITHUB_REPOSITORY/actions/artifacts?per_page=100" --jq '.artifacts' | jq -s 'add' > /tmp/cleanup-plan/artifacts.json
 
@@ -71,9 +71,12 @@ jobs:
             | unique
           ' /tmp/cleanup-plan/runs.json > /tmp/cleanup-plan/keep-runs.json
 
-          # Branches outside the explicit protection list are cleanup candidates.
-          jq -r --argjson protected "$PROTECTED_BRANCHES" '
-            .[] | .name | select(. as $name | ($protected | index($name)) == null)
+          # Only the two explicitly reviewed obsolete Start branches may be deleted.
+          # Unknown branches (including build/keenetic-start-nfqws2) are preserved.
+          printf '%s\n' build/keenetic-start-nfqws2-fix build/keenetic-start-russia-ui \
+            > /tmp/cleanup-plan/branch-allowlist.txt
+          jq -r --slurpfile allow /tmp/cleanup-plan/branch-allowlist.txt '
+            .[] | .name | select(. as $name | ($allow[0] | index($name)) != null)
           ' /tmp/cleanup-plan/branches-pages.json > /tmp/cleanup-plan/delete-branches.txt
 
           # Completed runs not in the keep list are removable. Never touch in-progress runs.
@@ -83,10 +86,10 @@ jobs:
                 | .id
           ' /tmp/cleanup-plan/runs.json > /tmp/cleanup-plan/delete-runs.txt
 
-          # Delete artifacts only when tied to a run selected for deletion, or when their IDs
-          # are the four already-confirmed obsolete Start #97/#98 artifacts.
-          # Unlinked artifacts are deliberately skipped for manual review.
-          jq -r --slurpfile keep /tmp/cleanup-plan/keep-runs.json \
+          # Delete linked artifacts only when their workflow run is completed and is
+          # explicitly present in delete-runs.txt. Never delete artifacts from active runs.
+          # Unlinked artifacts are skipped except for the four reviewed obsolete Start #97/#98 IDs.
+          jq -r --slurpfile runs /tmp/cleanup-plan/delete-runs.txt \
                 --argjson fixed "$KEEP_ARTIFACT_IDS" '
             .[] |
             select(
@@ -94,7 +97,7 @@ jobs:
               and
               (
                 if .workflow_run.id then
-                  (.workflow_run.id as $rid | ($keep[0] | index($rid))) == null
+                  (.workflow_run.id as $rid | ($runs[0] | map(tonumber) | index($rid))) != null
                 else false end
               )
             )
@@ -121,7 +124,7 @@ jobs:
           echo "Artifacts to delete: $(wc -l < /tmp/cleanup-plan/delete-artifacts.txt)"
           sed 's/^/  artifact /' /tmp/cleanup-plan/delete-artifacts.txt
           echo
-          echo "Artifacts without run metadata (not deleted automatically):"
+          echo "Branches outside the reviewed deletion allowlist are preserved."\necho "Artifacts without run metadata (not deleted automatically, except explicitly reviewed #97/#98 IDs):"
           jq -r --slurpfile keep /tmp/cleanup-plan/keep-runs.json --argjson fixed "$KEEP_ARTIFACT_IDS" '
             .[] | select(.workflow_run.id == null)
                 | select((.id as $id | ($fixed | index($id))) == null)
