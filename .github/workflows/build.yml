@@ -6,6 +6,7 @@ on:
     branches:
       - automation/archer-c5-v4-auto-firmware
       - build/keenetic-start-nfqws2
+      - build/keenetic-start-nfqws2-fix
   workflow_dispatch:
     inputs:
       tgws_version:
@@ -69,15 +70,20 @@ jobs:
         git clone -b "${{ env.PADAVAN_BRANCH }}" "${{ env.PADAVAN_REPO }}" padavan-ng --depth=1
         git -C padavan-ng checkout "${{ env.PADAVAN_COMMIT }}"
 
+        set -euo pipefail
         ARCH=""
         case "${{ env.PADAVAN_TOOLCHAIN_URL }}" in
             *.tzst|*.tar.zst) ARCH="--zstd" ;;
             *.txz|*.tar.xz) ARCH="--xz" ;;
         esac
-        wget -qO- "${{ env.PADAVAN_TOOLCHAIN_URL }}" | tar -C padavan-ng $ARCH -xf - || :
+        wget -qO- "${{ env.PADAVAN_TOOLCHAIN_URL }}" | tar -C padavan-ng $ARCH -xf -
 
     - name: Run custom pre-build script
-      run: '[[ -f pre-build.sh ]] && . pre-build.sh || :'
+      run: |
+        set -euo pipefail
+        if [[ -f pre-build.sh ]]; then
+          source pre-build.sh
+        fi
 
     - name: Build toolchain
       if: ${{ hashFiles('padavan-ng/toolchain/out/mipsel-linux-uclibc/sysroot/lib/libuClibc-*.so') == '' }}
@@ -88,18 +94,27 @@ jobs:
 
     - name: Build firmware
       run: |
-        set +e
-        for cfg in $(ls configs.build/*.config); do
+        set -euo pipefail
+        shopt -s nullglob
+        configs=(configs.build/*.config)
+        if (( ${#configs[@]} == 0 )); then
+          echo "ERROR: no build configs found"
+          exit 1
+        fi
+
+        for cfg in "${configs[@]}"; do
             cp -f "$cfg" padavan-ng/trunk/.config
             echo "::group::Build $(basename "$cfg" .config)"
-            echo "Waiting for the last 589 lines of logs (~10-20 minutes per config)..."
+            sed -i 's|\\r$||g' padavan-ng/trunk/.config
+            . <(grep -hE '^\\s*CONFIG_(VENDOR|FIRMWARE_PRODUCT_ID)=' padavan-ng/trunk/.config)
 
-            sed -i 's|\r$||g' padavan-ng/trunk/.config
-            . <(grep -hE '^\s*CONFIG_(VENDOR|FIRMWARE_PRODUCT_ID)=' padavan-ng/trunk/.config)
+            # Remove old images so a failed build cannot publish a stale firmware.
+            rm -f padavan-ng/trunk/images/*.trx padavan-ng/trunk/images/*.bin
 
             pushd padavan-ng/trunk
-            (
-                TEMP_LOG=$(mktemp)
+            TEMP_LOG=$(mktemp)
+            if ! (
+                set -euo pipefail
                 ./clear_tree.sh >/dev/null 2>&1
 
                 # in workflow unable distclean uclibc-ng 1.0.60, bug ?
@@ -107,37 +122,54 @@ jobs:
                 [ -d "libc/$libc_dir" ] && rm -rf "libc/$libc_dir"
 
                 ./build_firmware.sh > "$TEMP_LOG" 2>&1
-
-                echo "Showing last 589 lines:"
+            ); then
+                echo "ERROR: firmware build failed"
                 tail -n 589 "$TEMP_LOG"
                 rm -f "$TEMP_LOG"
-            )
+                exit 1
+            fi
+            echo "Build log (last 589 lines):"
+            tail -n 589 "$TEMP_LOG"
+            rm -f "$TEMP_LOG"
             popd
 
-            FW_FILE_NAME="$(find padavan-ng/trunk/images -type f -regextype posix-extended -iregex ".*\.(trx|bin)$" \
-                            -printf "%T@\t%f\n" | sort -V | tail -1 | cut -f2)"
-            [[ -n $FW_FILE_NAME ]] || { echo "Firmware file not found"; continue; }
+            mapfile -t fw_files < <(find padavan-ng/trunk/images -maxdepth 1 -type f \\( -iname '*.trx' -o -iname '*.bin' \\) -printf '%p\\n')
+            if (( ${#fw_files[@]} != 1 )); then
+              echo "ERROR: expected exactly one fresh firmware image, found ${#fw_files[@]}"
+              printf '%s\\n' "${fw_files[@]}"
+              exit 1
+            fi
+
+            FW_PATH_SOURCE="${fw_files[0]}"
+            FW_FILE_NAME="$(basename "$FW_PATH_SOURCE")"
+            [[ "$FW_FILE_NAME" == KN-START_* ]] || { echo "ERROR: unexpected firmware filename: $FW_FILE_NAME"; exit 1; }
 
             partitions="padavan-ng/trunk/configs/boards/$CONFIG_VENDOR/$CONFIG_FIRMWARE_PRODUCT_ID/partitions.config"
+            [[ -f "$partitions" ]] || { echo "ERROR: partition map missing: $partitions"; exit 1; }
             max_fw_size="$(awk '/Firmware/ { getline; getline; sub(",", ""); print strtonum($2); }' "$partitions")"
-            fw_size="$(stat -c %s "padavan-ng/trunk/images/$FW_FILE_NAME")"
+            fw_size="$(stat -c %s "$FW_PATH_SOURCE")"
+            [[ "$max_fw_size" =~ ^[0-9]+$ && "$fw_size" -gt 0 ]] || { echo "ERROR: invalid firmware or partition size"; exit 1; }
 
             if ((fw_size > max_fw_size)); then
-              fw_size_fmtd="$(numfmt --grouping "$fw_size") bytes"
-              max_fw_size_fmtd="$(numfmt --grouping "$max_fw_size") bytes"
-              echo "Firmware size ($fw_size_fmtd) exceeds max size ($max_fw_size_fmtd) for your target device"
-              continue
+              echo "ERROR: firmware size ($fw_size bytes) exceeds partition size ($max_fw_size bytes)"
+              exit 1
             fi
 
             FW_PATH="release/${FW_FILE_NAME%.*}"
             [[ -d "$FW_PATH" ]] && FW_PATH="${FW_PATH}_$(basename "$cfg" .config)"
             mkdir -p "$FW_PATH"
-            cp -f "padavan-ng/trunk/images/$FW_FILE_NAME" "$FW_PATH"
-            cp -f "$cfg" "$FW_PATH"
+            cp -f "$FW_PATH_SOURCE" "$FW_PATH/"
+            cp -f "$cfg" "$FW_PATH/"
+            echo "Verified image size: $fw_size / $max_fw_size bytes"
+            echo "::endgroup::"
         done
 
     - name: Run custom post-build script
-      run: '[[ -f post-build.sh ]] && . post-build.sh || :'
+      run: |
+        set -euo pipefail
+        if [[ -f post-build.sh ]]; then
+          source post-build.sh
+        fi
 
     - name: Check if release files exist
       run: |
@@ -150,7 +182,7 @@ jobs:
       uses: actions/upload-artifact@v7
       with:
         name: all_firmware_releases
-        retention-days: 7
+        retention-days: 14
         path: |
           release/*
 
