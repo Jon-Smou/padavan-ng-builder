@@ -7,6 +7,7 @@ on:
       - automation/archer-c5-v4-auto-firmware
       - build/keenetic-start-nfqws2
       - build/keenetic-start-nfqws2-fix
+      - build/keenetic-start-russia-ui
   workflow_dispatch:
     inputs:
       tgws_version:
