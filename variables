@@ -1,4 +1,4 @@
 PADAVAN_REPO=https://github.com/Jon-Smou/padavan-ng
 PADAVAN_BRANCH=feature/archer-c5-v4-russia-doh-dot
-PADAVAN_COMMIT=e85a3cb3c17ad35602abae01c0cba279028238fe
+PADAVAN_COMMIT=b5fc54d1f9fbdd63a297136aaf3dd8a4c3caf133
 PADAVAN_TOOLCHAIN_URL=https://github.com/nilabsent/padavan-ng-builder/releases/download/release-2026.12.13_17.46.24/toolchain_uClibc-ng-1.0.60.tar.xz
