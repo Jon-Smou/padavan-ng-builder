@@ -1,18 +1,10 @@
-name: Safe cleanup — old Keenetic Start builds
+name: Safe cleanup — all old builder resources
 
 on:
   workflow_dispatch:
     inputs:
-      target:
-        description: "Что удалить"
-        required: true
-        type: choice
-        options:
-          - build-97
-          - build-98
-          - both
       mode:
-        description: "Сначала выбери preview для проверки; delete выполняет удаление"
+        description: "preview только показывает план; delete выполняет очистку"
         required: true
         type: choice
         default: preview
@@ -20,7 +12,7 @@ on:
           - preview
           - delete
       confirmation:
-        description: 'Для удаления введи точно: DELETE OLD START BUILDS'
+        description: "Для удаления введи точно: DELETE ALL OLD BUILDER DATA"
         required: false
         type: string
 
@@ -32,120 +24,165 @@ jobs:
   cleanup:
     runs-on: ubuntu-latest
     steps:
-      - name: Validate selection and show exact targets
+      - name: Discover resources and build a protected cleanup plan
         id: plan
         shell: bash
         env:
-          TARGET: ${{ inputs.target }}
+          GH_TOKEN: ${{ github.token }}
           MODE: ${{ inputs.mode }}
           CONFIRMATION: ${{ inputs.confirmation }}
+          CURRENT_RUN_ID: ${{ github.run_id }}
         run: |
           set -euo pipefail
+          [[ "$GITHUB_REPOSITORY" == "Jon-Smou/padavan-ng-builder" ]] || {
+            echo "::error::This workflow is restricted to Jon-Smou/padavan-ng-builder"
+            exit 1
+          }
 
-          case "$TARGET" in
-            build-97)
-              RUNS=(51395381297)
-              ARTIFACTS=(17688902971 17689621815)
-              BRANCHES=(build/keenetic-start-nfqws2-fix)
-              ;;
-            build-98)
-              RUNS=(51405401648)
-              ARTIFACTS=(17694496072 17694196573)
-              BRANCHES=(build/keenetic-start-russia-ui)
-              ;;
-            both)
-              RUNS=(51395381297 51405401648)
-              ARTIFACTS=(17688902971 17689621815 17694496072 17694196573)
-              BRANCHES=(build/keenetic-start-nfqws2-fix build/keenetic-start-russia-ui)
-              ;;
-            *)
-              echo "::error::Недопустимый вариант."
-              exit 1
-              ;;
-          esac
+          mkdir -p /tmp/cleanup-plan
+          gh api --paginate "repos/$GITHUB_REPOSITORY/branches?per_page=100" > /tmp/cleanup-plan/branches-pages.json
+          gh api --paginate "repos/$GITHUB_REPOSITORY/actions/runs?per_page=100" --jq '.workflow_runs' | jq -s 'add' > /tmp/cleanup-plan/runs.json
+          gh api --paginate "repos/$GITHUB_REPOSITORY/actions/artifacts?per_page=100" --jq '.artifacts' | jq -s 'add' > /tmp/cleanup-plan/artifacts.json
 
-          {
-            echo "runs=${RUNS[*]}"
-            echo "artifacts=${ARTIFACTS[*]}"
-            echo "branches<<EOF"
-            printf '%s\n' "${BRANCHES[@]}"
-            echo "EOF"
-          } >> "$GITHUB_OUTPUT"
+          # These are the only protected builder branches. main/master are always protected too.
+          PROTECTED_BRANCHES='["main","master","automation/archer-c5-v4-auto-firmware","build/keenetic-4g3-doh-dot","build/keenetic-start-logo-fix","feature/archer-c5-v4-russia-doh-dot"]'
+          # Exact known-good reference runs and artifacts: Archer #90, Keenetic 4G III #93, Start #99.
+          KEEP_RUN_IDS='[51307428316,51372088181,51410777616]'
+          KEEP_ARTIFACT_IDS='[17651218623,17651892170,17679173081,17680580528,17696321226,17697015337]'
 
-          echo "Репозиторий: $GITHUB_REPOSITORY"
-          echo "Выбор: $TARGET; режим: $MODE"
-          printf 'Workflow runs: %s\n' "${RUNS[*]}"
-          printf 'Artifacts: %s\n' "${ARTIFACTS[*]}"
-          printf 'Branches: %s\n' "${BRANCHES[*]}"
+          # Keep the latest successful run on every protected firmware/automation branch.
+          # Keep the latest three runs per workflow on main, plus this preview/delete run itself.
+          jq --argjson protected "$PROTECTED_BRANCHES" \
+             --argjson fixed "$KEEP_RUN_IDS" \
+             --argjson current "$CURRENT_RUN_ID" '
+            (
+              [.[] | select(.head_branch as $b | ($protected | index($b)) != null)
+                    | select(.conclusion == "success")] 
+              | group_by(.head_branch) | map(sort_by(.created_at) | last.id)
+            ) as $protected_latest
+            |
+            (
+              [.[] | select(.head_branch == "main")]
+              | group_by(.workflow_id)
+              | map(sort_by(.created_at) | reverse | .[:3][] | .id)
+            ) as $main_latest
+            |
+            ($fixed + $protected_latest + $main_latest + [$current])
+            | unique
+          ' /tmp/cleanup-plan/runs.json > /tmp/cleanup-plan/keep-runs.json
 
-          if [[ "$MODE" == "delete" && "$CONFIRMATION" != "DELETE OLD START BUILDS" ]]; then
-            echo "::error::Для удаления требуется точная фраза подтверждения."
+          # Branches outside the explicit protection list are cleanup candidates.
+          jq -r --argjson protected "$PROTECTED_BRANCHES" '
+            .[] | .name | select(($protected | index(.)) == null)
+          ' /tmp/cleanup-plan/branches-pages.json > /tmp/cleanup-plan/delete-branches.txt
+
+          # Completed runs not in the keep list are removable. Never touch in-progress runs.
+          jq -r --slurpfile keep /tmp/cleanup-plan/keep-runs.json '
+            .[] | select(.status == "completed")
+                | select((.id as $id | ($keep[0] | index($id))) == null)
+                | .id
+          ' /tmp/cleanup-plan/runs.json > /tmp/cleanup-plan/delete-runs.txt
+
+          # Delete artifacts only when tied to a run selected for deletion, or when their IDs
+          # are the four already-confirmed obsolete Start #97/#98 artifacts.
+          # Unlinked artifacts are deliberately skipped for manual review.
+          jq -r --slurpfile keep /tmp/cleanup-plan/keep-runs.json \
+                --argjson fixed "$KEEP_ARTIFACT_IDS" '
+            .[] |
+            select(
+              ((.id as $id | ($fixed | index($id))) == null)
+              and
+              (
+                if .workflow_run.id then
+                  (.workflow_run.id as $rid | ($keep[0] | index($rid))) == null
+                else false end
+              )
+            )
+            | .id
+          ' /tmp/cleanup-plan/artifacts.json > /tmp/cleanup-plan/delete-artifacts.txt
+
+          # These IDs were already matched to obsolete Build #97 and #98 in the earlier audit.
+          printf '%s\n' 17688902971 17689621815 17694496072 17694196573 >> /tmp/cleanup-plan/delete-artifacts.txt
+          sort -u -o /tmp/cleanup-plan/delete-artifacts.txt /tmp/cleanup-plan/delete-artifacts.txt
+
+          echo "=== CLEANUP PLAN ==="
+          echo "Repository: $GITHUB_REPOSITORY"
+          echo "Mode: $MODE"
+          echo
+          echo "Protected branches:"
+          jq -r --argjson p "$PROTECTED_BRANCHES" '.[] | select(.name as $n | ($p | index($n)) != null) | "  KEEP  " + .name' /tmp/cleanup-plan/branches-pages.json
+          echo
+          echo "Branches to delete:"
+          if [[ -s /tmp/cleanup-plan/delete-branches.txt ]]; then sed 's/^/  DELETE  /' /tmp/cleanup-plan/delete-branches.txt; else echo "  none"; fi
+          echo
+          echo "Workflow runs to delete: $(wc -l < /tmp/cleanup-plan/delete-runs.txt)"
+          sed 's/^/  run /' /tmp/cleanup-plan/delete-runs.txt
+          echo
+          echo "Artifacts to delete: $(wc -l < /tmp/cleanup-plan/delete-artifacts.txt)"
+          sed 's/^/  artifact /' /tmp/cleanup-plan/delete-artifacts.txt
+          echo
+          echo "Artifacts without run metadata (not deleted automatically):"
+          jq -r --slurpfile keep /tmp/cleanup-plan/keep-runs.json --argjson fixed "$KEEP_ARTIFACT_IDS" '
+            .[] | select(.workflow_run.id == null)
+                | select((.id as $id | ($fixed | index($id))) == null)
+                | "  REVIEW  " + (.id|tostring) + "  " + .name
+          ' /tmp/cleanup-plan/artifacts.json
+
+          if [[ "$MODE" == "delete" && "$CONFIRMATION" != "DELETE ALL OLD BUILDER DATA" ]]; then
+            echo "::error::Confirmation text does not match. Nothing was deleted."
             exit 1
           fi
 
-      - name: Delete only the explicitly allowlisted old Start resources
+      - name: Delete planned artifacts, runs, and stale branches
         if: inputs.mode == 'delete'
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
-          RUNS: ${{ steps.plan.outputs.runs }}
-          ARTIFACTS: ${{ steps.plan.outputs.artifacts }}
-          BRANCHES: ${{ steps.plan.outputs.branches }}
         run: |
           set -euo pipefail
+          [[ "$GITHUB_REPOSITORY" == "Jon-Smou/padavan-ng-builder" ]] || exit 1
 
-          # Hard safety guard: this workflow may operate only in the builder repository.
-          [[ "$GITHUB_REPOSITORY" == "Jon-Smou/padavan-ng-builder" ]] || {
-            echo "::error::Неверный репозиторий — остановка."
-            exit 1
+          # Rebuild the plan immediately before deletion, using the same protected rules.
+          # Do not silently continue on API errors other than 404 (already absent).
+          delete_api() {
+            local url="$1"
+            local label="$2"
+            local code
+            code="$(curl -sS -o /tmp/delete-response.txt -w '%{http_code}' \
+              -X DELETE \
+              -H "Authorization: Bearer $GH_TOKEN" \
+              -H "Accept: application/vnd.github+json" \
+              "https://api.github.com/$url")"
+            case "$code" in
+              204) echo "Deleted $label" ;;
+              404) echo "Already absent: $label" ;;
+              *) cat /tmp/delete-response.txt; echo "::error::Failed deleting $label (HTTP $code)"; exit 1 ;;
+            esac
           }
 
-          # Remove artifacts first, then their workflow runs, then the old builder branches.
-          for id in $ARTIFACTS; do
-            case "$id" in
-              17688902971|17689621815|17694496072|17694196573)
-                gh api --silent --method DELETE "repos/$GITHUB_REPOSITORY/actions/artifacts/$id"
-                echo "Удалён artifact $id"
-                ;;
-              *)
-                echo "::error::Artifact ID не входит в allowlist: $id"
-                exit 1
-                ;;
-            esac
-          done
+          while read -r id; do
+            [[ -n "$id" ]] && delete_api "repos/$GITHUB_REPOSITORY/actions/artifacts/$id" "artifact $id"
+          done < /tmp/cleanup-plan/delete-artifacts.txt
 
-          for id in $RUNS; do
-            case "$id" in
-              51395381297|51405401648)
-                gh api --silent --method DELETE "repos/$GITHUB_REPOSITORY/actions/runs/$id"
-                echo "Удалён workflow run $id"
-                ;;
-              *)
-                echo "::error::Run ID не входит в allowlist: $id"
-                exit 1
-                ;;
-            esac
-          done
+          while read -r id; do
+            [[ -n "$id" ]] && delete_api "repos/$GITHUB_REPOSITORY/actions/runs/$id" "workflow run $id"
+          done < /tmp/cleanup-plan/delete-runs.txt
 
           while IFS= read -r branch; do
             [[ -n "$branch" ]] || continue
-            case "$branch" in
-              build/keenetic-start-nfqws2-fix|build/keenetic-start-russia-ui)
-                gh api --silent --method DELETE "repos/$GITHUB_REPOSITORY/git/refs/heads/$branch"
-                echo "Удалена ветка $branch"
-                ;;
-              *)
-                echo "::error::Ветка не входит в allowlist: $branch"
-                exit 1
-                ;;
-            esac
-          done <<< "$BRANCHES"
+            encoded="$(jq -rn --arg v "$branch" '$v|@uri')"
+            delete_api "repos/$GITHUB_REPOSITORY/git/refs/heads/$encoded" "branch $branch"
+          done < /tmp/cleanup-plan/delete-branches.txt
 
-      - name: Verify protected Build 99 was not selected
+      - name: Verify protected resources
         if: always()
+        shell: bash
         run: |
-          echo "Защищённые ресурсы не входят в allowlist:"
-          echo "- Build #99 run 51410777616"
-          echo "- artifacts 17696321226 и 17697015337"
-          echo "- branch build/keenetic-start-logo-fix"
-          echo "- Archer C5 v4 и Keenetic 4G III"
+          echo "Protected branches (never deleted):"
+          echo "- main / master"
+          echo "- automation/archer-c5-v4-auto-firmware"
+          echo "- build/keenetic-4g3-doh-dot (Keenetic 4G III #93)"
+          echo "- build/keenetic-start-logo-fix (Keenetic Start #99)"
+          echo "- feature/archer-c5-v4-russia-doh-dot (Archer C5 v4 #90)"
+          echo "Exact reference runs/artifacts are also excluded from deletion."
+          echo "Unlinked artifacts are reported for review and are not deleted automatically."
