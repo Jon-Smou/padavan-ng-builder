@@ -97,7 +97,7 @@ jobs:
               and
               (
                 if .workflow_run.id then
-                  (.workflow_run.id as $rid | ($runs[0] | map(tonumber) | index($rid))) != null
+                  (.workflow_run.id as $rid | ($runs[0] | index($rid))) != null
                 else false end
               )
             )
@@ -124,7 +124,8 @@ jobs:
           echo "Artifacts to delete: $(wc -l < /tmp/cleanup-plan/delete-artifacts.txt)"
           sed 's/^/  artifact /' /tmp/cleanup-plan/delete-artifacts.txt
           echo
-          echo "Branches outside the reviewed deletion allowlist are preserved."\necho "Artifacts without run metadata (not deleted automatically, except explicitly reviewed #97/#98 IDs):"
+          echo "Branches outside the reviewed deletion allowlist are preserved."
+echo "Artifacts without run metadata (not deleted automatically, except explicitly reviewed #97/#98 IDs):"
           jq -r --slurpfile keep /tmp/cleanup-plan/keep-runs.json --argjson fixed "$KEEP_ARTIFACT_IDS" '
             .[] | select(.workflow_run.id == null)
                 | select((.id as $id | ($fixed | index($id))) == null)
