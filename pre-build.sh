@@ -40,7 +40,7 @@ set_kcfg() {
     elif grep -q "^$key=" "$KCFG"; then
         sed -i "s|^$key=.*$|$key=$value|" "$KCFG"
     else
-        printf '%s=%s\\n' "$key" "$value" >> "$KCFG"
+        printf '%s=%s\n' "$key" "$value" >> "$KCFG"
     fi
 }
 
@@ -197,6 +197,6 @@ TG_PACKAGE="$PADAVAN_DIR/trunk/user/tg-ws-proxy-rs"
 mkdir -p "$TG_PACKAGE"
 install -m 0755 "$TG_BIN" "$TG_PACKAGE/tg-ws-proxy-rs"
 sha256sum "$TG_PACKAGE/tg-ws-proxy-rs"
-printf 'upstream_tag=%s\\nupstream_commit=%s\\n' "$TG_TAG" "$TG_COMMIT" > "$TG_PACKAGE/buildinfo"
+printf 'upstream_tag=%s\nupstream_commit=%s\n' "$TG_TAG" "$TG_COMMIT" > "$TG_PACKAGE/buildinfo"
 
 echo "Archer C5 v4: NFQUEUE, NFQWS2, TPROXY and pinned MIPS Rust proxy prepared."
