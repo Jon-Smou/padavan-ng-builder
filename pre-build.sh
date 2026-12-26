@@ -119,7 +119,9 @@ wget -q --tries=5 --timeout=30 -O "$UPX_TMP/upx.tar.xz" "$UPX_URL"
 tar -xJf "$UPX_TMP/upx.tar.xz" -C "$UPX_TMP"
 UPX_BIN="$(find "$UPX_TMP" -type f -name upx | head -n 1)"
 [[ -n "$UPX_BIN" ]] || { echo "ERROR: UPX executable not found"; exit 1; }
-install -m 0755 "$UPX_BIN" /usr/local/bin/upx
+mkdir -p "$HOME/.cargo/bin"
+install -m 0755 "$UPX_BIN" "$HOME/.cargo/bin/upx"
+export PATH="$HOME/.cargo/bin:$PATH"
 upx --version | grep -q "4.2.4" || { echo "ERROR: wrong UPX version"; exit 1; }
 
 TG_BIN="$TG_SRC/target/mipsel-unknown-linux-musl/release/tg-ws-proxy"
