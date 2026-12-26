@@ -140,6 +140,14 @@ grep -q 'tg_rust_enable' "$NETWORK_SOURCE" || {
     echo "ERROR: hardware NAT is not gated by Rust tunnel state"
     exit 1
 }
+grep -q 'Hardware NAT module remains loaded while Telegram TPROXY is enabled' "$NETWORK_SOURCE" || {
+    echo "ERROR: hardware NAT unload failure is not detected"
+    exit 1
+}
+grep -q 'HW-NAT module remains loaded; refusing to start Rust TPROXY' "$TG_ADAPTER" || {
+    echo "ERROR: Rust adapter does not fail closed when HW-NAT remains loaded"
+    exit 1
+}
 grep -q 'tg-ws-proxy-rs.sh stop' "$SHUTDOWN_SOURCE" || {
     echo "ERROR: Rust proxy shutdown hook is missing"
     exit 1
