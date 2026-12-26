@@ -45,7 +45,7 @@ for a, b, c, d, prefix in re.findall(
 
 rust_v6_ranges = set()
 for a, b, c, prefix in re.findall(
-    r"v6\((0x[0-9a-fA-F]+),\s*(0x[0-9a-fA-F]+),\s*(0x[0-9a-fA-F]+)\),\s*(\d+)",
+    r"v6\(((?:0x[0-9a-fA-F]+|\d+)),\s*((?:0x[0-9a-fA-F]+|\d+)),\s*((?:0x[0-9a-fA-F]+|\d+))\),\s*(\d+)",
     ranges,
 ):
     addr = IPv6Address((int(a, 0) << 112) | (int(b, 0) << 96) | (int(c, 0) << 80))
