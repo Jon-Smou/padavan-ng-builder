@@ -139,6 +139,12 @@ TG_TAG="v2.9.1"
 TG_COMMIT="fb764f716504a876b72adb38abd7bacbc117c590"
 TG_SRC="tg-ws-proxy-rs-src"
 PATCH_SCRIPT="patches/patch_tg_ws_proxy_rs.py"
+NETWORK_VERIFY="patches/verify_tg_proxy_networks.py"
+
+if [[ ! -s "$NETWORK_VERIFY" ]]; then
+    echo "ERROR: Telegram network verifier missing: $NETWORK_VERIFY"
+    exit 1
+fi
 
 if [[ ! -s "$PATCH_SCRIPT" ]]; then
     echo "ERROR: Rust proxy compatibility patch missing: $PATCH_SCRIPT"
@@ -153,6 +159,7 @@ if [[ "$actual_commit" != "$TG_COMMIT" ]]; then
     exit 1
 fi
 
+python3 "$NETWORK_VERIFY" "$TG_SRC" "$PADAVAN_DIR/trunk/user/tg-ws-proxy-rs/tg-ws-proxy-rs.sh"
 python3 "$PATCH_SCRIPT" "$TG_SRC"
 (
     cd "$TG_SRC"
