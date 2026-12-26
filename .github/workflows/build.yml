@@ -8,6 +8,7 @@ on:
     branches:
       - build/tl-c5-v4-nfqws2-lean
       - feature/archer-c5-v4-russia-doh-dot
+      - experiment/archer-c5-v4-tg-rust
 
 jobs:
   build:
@@ -31,7 +32,8 @@ jobs:
             texinfo help2man libncurses5-dev \
             zlib1g-dev libsqlite3-dev gcc-multilib \
             curl dos2unix unzip wget locales xxd libltdl-dev \
-            libgmp3-dev libmpfr-dev libarchive-tools libblkid-dev
+            libgmp3-dev libmpfr-dev libarchive-tools libblkid-dev \
+            libssl-dev qemu-user-static
         sudo apt remove -y clang-tidy* ||:
 
         sudo locale-gen --no-purge en_US.UTF-8 ru_RU.UTF-8
@@ -55,6 +57,11 @@ jobs:
             *.txz|*.tar.xz) ARCH="--xz" ;;
         esac
         wget -qO- "${{ env.PADAVAN_TOOLCHAIN_URL }}" | tar -C padavan-ng $ARCH -xf - || :
+
+    - name: Set up Rust nightly for the MIPS proxy
+      uses: dtolnay/rust-toolchain@nightly
+      with:
+        components: rust-src
 
     - name: Run custom pre-build script
       run: |
