@@ -135,7 +135,7 @@ grep -q '!nvram_match("tg_rust_enable", "1")' "$FIREWALL_SOURCE" || {
 if [[ "$(grep -c 'reload_nat_modules();' "$FIREWALL_SOURCE")" -lt 2 ]]; then
     echo "ERROR: expected pre-enable and post-disable HW-NAT reload hooks"
     exit 1
-}
+fi
 grep -q 'tg_rust_enable' "$NETWORK_SOURCE" || {
     echo "ERROR: hardware NAT is not gated by Rust tunnel state"
     exit 1
