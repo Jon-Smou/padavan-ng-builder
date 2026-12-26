@@ -116,7 +116,11 @@ while IFS=: read -r blob expected_size; do
     fi
 
     rm -f "$tmp_path"
-    wget -q --tries=5 --timeout=30 -O "$tmp_path" "$url"
+    if ! curl --fail --location --retry 5 --retry-all-errors --retry-delay 3 \
+        --connect-timeout 15 --max-time 120 -o "$tmp_path" "$url"; then
+        echo "ERROR: failed to download NFQWS2 blob $blob from $url"
+        exit 1
+    fi
     actual_size="$(stat -c %s "$tmp_path")"
     if [[ "$actual_size" != "$expected_size" ]]; then
         echo "ERROR: invalid NFQWS2 blob $blob (expected $expected_size bytes, got $actual_size)"
@@ -175,7 +179,11 @@ python3 "$PATCH_SCRIPT" "$TG_SRC"
 # which is unavailable on the Archer's 3.4.112 kernel.
 UPX_TMP="$(mktemp -d)"
 UPX_URL="https://github.com/upx/upx/releases/download/v4.2.4/upx-4.2.4-amd64_linux.tar.xz"
-wget -q --tries=5 --timeout=30 -O "$UPX_TMP/upx.tar.xz" "$UPX_URL"
+if ! curl --fail --location --retry 5 --retry-all-errors --retry-delay 3 \
+    --connect-timeout 15 --max-time 120 -o "$UPX_TMP/upx.tar.xz" "$UPX_URL"; then
+    echo "ERROR: failed to download the pinned UPX 4.2.4 archive"
+    exit 1
+fi
 [[ "$(stat -c %s "$UPX_TMP/upx.tar.xz")" == "590272" ]] || {
     echo "ERROR: unexpected UPX 4.2.4 archive size"
     exit 1
