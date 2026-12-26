@@ -30,7 +30,7 @@ Pinned upstream source:
 - Commit: `fb764f716504a876b72adb38abd7bacbc117c590`
 - Target: `mipsel-unknown-linux-musl`, statically linked using the upstream MIPS build procedure.
 
-Padavan has iptables/ip6tables and legacy iproute2, not nftables. The existing builder contains `patches/patch_tg_ws_proxy_rs.py`, which adds an opt-in `--transparent-external-firewall` switch so the Rust process binds its transparent listener but does not install its own nftables firewall. This patch is currently not called by `pre-build.sh`; integration must wire it in and test the exact upstream source anchor.
+Padavan has iptables/ip6tables and legacy iproute2, not nftables. The existing builder contains `patches/patch_tg_ws_proxy_rs.py`, which adds an opt-in `--transparent-external-firewall` switch so the Rust process binds its transparent listener but does not install its own nftables firewall. The builder now applies this patch to the pinned source and runs the Rust configuration tests before cross-compiling. The patch fails if its upstream source anchors change.
 
 The proxy must start with:
 - `--transparent` and a dedicated local listener port;
@@ -40,6 +40,8 @@ The proxy must start with:
 - `--pinned-media-upstream cfproxy`.
 
 The default-domain fetch has a built-in fallback list. Startup and all error paths must be tested to prove the pins do not permit direct TCP fallback. TLS certificate verification remains enabled; do not enable invalid-certificate, HTTP fallback, or fronting options.
+
+The runtime control script is `/usr/sbin/tg-ws-proxy-rs.sh` with `enable`, `disable`, `status`, and `check` actions. The NVRAM flag `tg_rust_enable` is unset/off by default; enabling/disabling triggers a firewall rebuild. No USB storage or Entware path is used. The current control surface is SSH/CLI; a WebUI toggle is not part of this first prototype.
 
 ## Padavan packet path
 
