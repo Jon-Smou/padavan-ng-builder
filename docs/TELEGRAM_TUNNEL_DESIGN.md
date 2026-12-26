@@ -112,3 +112,5 @@ No firmware is considered ready until:
 - Telegram Desktop, Android, and iOS are tested;
 - normal web, DNS, games, other messengers, wired WAN, and 4G are tested;
 - fail-closed and WAN-isolation tests pass.
+
+CI policy: the experimental firmware workflow remains manual-only by default; a one-off push build requires an explicit `[build]` commit marker and is reverted to manual-only immediately afterward.
