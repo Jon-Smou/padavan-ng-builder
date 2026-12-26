@@ -26,8 +26,8 @@ dc = source_block("DC_IPS")
 ranges = source_block("TELEGRAM_RANGES")
 
 rust_v4_exact = {
-    str(IPv4Address(tuple(map(int, values))))
-    for values in re.findall(r"v4\((\d+),\s*(\d+),\s*(\d+),\s*(\d+)\)", dc)
+    str(IPv4Address((int(a) << 24) | (int(b) << 16) | (int(c) << 8) | int(d)))
+    for a, b, c, d in re.findall(r"v4\((\d+),\s*(\d+),\s*(\d+),\s*(\d+)\)", dc)
 }
 rust_v6_exact = set()
 for values in re.findall(r"Ipv6Addr::new\(([^)]*)\)", dc):
