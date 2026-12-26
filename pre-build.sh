@@ -106,7 +106,6 @@ for file in "$TG_ADAPTER" "$ZAPRET_SCRIPT" "$FIREWALL_SOURCE" "$NETWORK_SOURCE" 
 done
 
 sh -n "$TG_ADAPTER"
-python3 -m py_compile "$PATCH_SCRIPT" "$NETWORK_VERIFY"
 
 grep -q -- '--outbound-mark "$OUT_MARK"' "$TG_ADAPTER" || {
     echo "ERROR: Rust proxy outbound mark is not configured"
@@ -224,6 +223,8 @@ if [[ ! -s "$PATCH_SCRIPT" ]]; then
     echo "ERROR: Rust proxy compatibility patch missing: $PATCH_SCRIPT"
     exit 1
 fi
+
+python3 -m py_compile "$PATCH_SCRIPT" "$NETWORK_VERIFY"
 
 rm -rf "$TG_SRC"
 git clone --depth 1 --branch "$TG_TAG" "$TG_REPO" "$TG_SRC"
