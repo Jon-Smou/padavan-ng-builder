@@ -100,6 +100,9 @@ for file in "$TG_ADAPTER" "$ZAPRET_SCRIPT" "$FIREWALL_SOURCE" "$NETWORK_SOURCE" 
     [[ -s "$file" ]] || { echo "ERROR: required Padavan integration file missing: $file"; exit 1; }
 done
 
+sh -n "$TG_ADAPTER"
+python3 -m py_compile "$PATCH_SCRIPT" "$NETWORK_VERIFY"
+
 grep -q -- '--outbound-mark "$OUT_MARK"' "$TG_ADAPTER" || {
     echo "ERROR: Rust proxy outbound mark is not configured"
     exit 1
