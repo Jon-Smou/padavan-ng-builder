@@ -1,9 +1,11 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-KCFG="padavan-ng/trunk/configs/boards/TPLINK/TL_C5-V4/kernel-3.4.x.config"
-ZAPRET2_DIR="padavan-ng/trunk/user/zapret/zapret2"
+PADAVAN_DIR="${PADAVAN_DIR:-padavan-ng}"
+KCFG="$PADAVAN_DIR/trunk/configs/boards/TPLINK/TL_C5-V4/kernel-3.4.x.config"
+ZAPRET2_DIR="$PADAVAN_DIR/trunk/user/zapret/zapret2"
 NFQWS2_PATCH="patches/001-tls-reasm-fastpath.patch"
+BUILD_CONFIG="configs.build/tl-c5-v4.config"
 
 if [[ ! -f "$KCFG" ]]; then
     echo "ERROR: Archer C5 v4 kernel config not found: $KCFG"
@@ -11,21 +13,77 @@ if [[ ! -f "$KCFG" ]]; then
 fi
 
 if ! grep -q '^CONFIG_NETFILTER_ADVANCED=y$' "$KCFG"; then
-    echo "ERROR: NETFILTER_ADVANCED is not enabled; refusing an incomplete NFQUEUE build."
+    echo "ERROR: NETFILTER_ADVANCED is not enabled; refusing an incomplete netfilter build."
     exit 1
 fi
 
+# NFQUEUE is required by NFQWS2.
 sed -i \
     -e 's/^# CONFIG_NETFILTER_NETLINK_QUEUE is not set$/CONFIG_NETFILTER_NETLINK_QUEUE=m/' \
     -e 's/^# CONFIG_NETFILTER_XT_TARGET_NFQUEUE is not set$/CONFIG_NETFILTER_XT_TARGET_NFQUEUE=m/' \
     "$KCFG"
 
-if ! grep -q '^CONFIG_NETFILTER_NETLINK_QUEUE=m$' "$KCFG"; then
-    echo "ERROR: NETFILTER_NETLINK_QUEUE=m was not applied."
-    exit 1
-fi
+for option in CONFIG_NETFILTER_NETLINK_QUEUE=m CONFIG_NETFILTER_XT_TARGET_NFQUEUE=m; do
+    grep -q "^$option$" "$KCFG" || {
+        echo "ERROR: required NFQUEUE kernel option missing: $option"
+        exit 1
+    }
+done
 
-if ! grep -q '^CONFIG_NETFILTER_XT_TARGET_NFQUEUE=mif [[ ! -f "$ZAPRET2_DIR/Makefile" ]]; then
+# Enable only the kernel pieces required for IPv4/IPv6 TPROXY. EXPERIMENTAL
+# unlocks these legacy kernel options; it does not enable unrelated features.
+set_kcfg() {
+    local key="$1"
+    local value="$2"
+    if grep -q "^# $key is not set$" "$KCFG"; then
+        sed -i "s|^# $key is not set$|$key=$value|" "$KCFG"
+    elif grep -q "^$key=" "$KCFG"; then
+        sed -i "s|^$key=.*$|$key=$value|" "$KCFG"
+    else
+        printf '%s=%s\\n' "$key" "$value" >> "$KCFG"
+    fi
+}
+
+set_kcfg CONFIG_EXPERIMENTAL y
+set_kcfg CONFIG_NETFILTER_TPROXY m
+set_kcfg CONFIG_NETFILTER_XT_TARGET_TPROXY m
+set_kcfg CONFIG_NETFILTER_XT_MATCH_SOCKET m
+set_kcfg CONFIG_NETFILTER_XT_TARGET_CONNMARK m
+set_kcfg CONFIG_NETFILTER_XT_MATCH_CONNMARK m
+set_kcfg CONFIG_IP_NF_MANGLE m
+set_kcfg CONFIG_IP6_NF_MANGLE m
+
+for option in \
+    CONFIG_EXPERIMENTAL=y \
+    CONFIG_NETFILTER_ADVANCED=y \
+    CONFIG_NETFILTER_TPROXY=m \
+    CONFIG_NETFILTER_XT_TARGET_TPROXY=m \
+    CONFIG_NETFILTER_XT_MATCH_SOCKET=m \
+    CONFIG_NETFILTER_XT_TARGET_CONNMARK=m \
+    CONFIG_NETFILTER_XT_MATCH_CONNMARK=m \
+    CONFIG_IP_NF_MANGLE=m \
+    CONFIG_IP6_NF_MANGLE=m \
+    CONFIG_IPV6=y \
+    CONFIG_IP_MULTIPLE_TABLES=y \
+    CONFIG_IPV6_MULTIPLE_TABLES=y; do
+    grep -q "^$option$" "$KCFG" || {
+        echo "ERROR: required TPROXY kernel option missing: $option"
+        exit 1
+    }
+done
+
+for option in \
+    CONFIG_FIRMWARE_INCLUDE_TPROXY=y \
+    CONFIG_FIRMWARE_INCLUDE_IPSET=y \
+    CONFIG_FIRMWARE_INCLUDE_TG_WS_PROXY_RS=y \
+    CONFIG_FIRMWARE_INCLUDE_ZAPRET2=y; do
+    grep -q "^$option$" "$BUILD_CONFIG" || {
+        echo "ERROR: required Archer build option missing: $option"
+        exit 1
+    }
+done
+
+if [[ ! -f "$ZAPRET2_DIR/Makefile" ]]; then
     echo "ERROR: Padavan zapret2 Makefile not found: $ZAPRET2_DIR/Makefile"
     exit 1
 fi
@@ -45,7 +103,7 @@ install -m 0644 "$NFQWS2_PATCH" "$ZAPRET2_DIR/patches/001-tls-reasm-fastpath.pat
 # Runtime blobs referenced by the nfqws2-keenetic TCP/QUIC profile.
 # Pin the upstream source revision for reproducible firmware builds.
 BLOB_REV="65bf522639ab2bf7e295cdbac47b59177ba92805"
-BLOB_DIR="padavan-ng/trunk/user/zapret/config/strategy2/blobs"
+BLOB_DIR="$PADAVAN_DIR/trunk/user/zapret/config/strategy2/blobs"
 mkdir -p "$BLOB_DIR"
 
 while IFS=: read -r blob expected_size; do
@@ -101,9 +159,8 @@ python3 "$PATCH_SCRIPT" "$TG_SRC"
     cargo +nightly test --locked
     cargo +nightly install cross --locked
     export PATH="$HOME/.cargo/bin:$PATH"
-
     RUSTFLAGS="-C target-feature=+crt-static -C link-self-contained=no" \
-        cross +nightly build --release --bin tg-ws-proxy \
+        cross +nightly build --locked --release --bin tg-ws-proxy \
         --target mipsel-unknown-linux-musl -Z build-std=std,panic_abort
 )
 
@@ -136,113 +193,10 @@ upx -9 --lzma "$TG_BIN"
 upx -t "$TG_BIN"
 qemu-mipsel-static "$TG_BIN" --version
 
-TG_PACKAGE="padavan-ng/trunk/user/tg-ws-proxy-rs"
+TG_PACKAGE="$PADAVAN_DIR/trunk/user/tg-ws-proxy-rs"
 mkdir -p "$TG_PACKAGE"
 install -m 0755 "$TG_BIN" "$TG_PACKAGE/tg-ws-proxy-rs"
 sha256sum "$TG_PACKAGE/tg-ws-proxy-rs"
 printf 'upstream_tag=%s\\nupstream_commit=%s\\n' "$TG_TAG" "$TG_COMMIT" > "$TG_PACKAGE/buildinfo"
 
-echo "Archer C5 v4: NFQUEUE, NFQWS2 fastpath workaround and runtime blobs enabled."
- "$KCFG"; then
-    echo "ERROR: NETFILTER_XT_TARGET_NFQUEUE=m was not applied."
-    exit 1
-fi
-
-# Enable only the kernel pieces required for IPv4/IPv6 TPROXY. EXPERIMENTAL
-# unlocks these legacy kernel options; it does not enable unrelated features.
-set_kcfg() {
-    local key="$1"
-    local value="$2"
-    if grep -q "^# $key is not set$" "$KCFG"; then
-        sed -i "s|^# $key is not set$|$key=$value|" "$KCFG"
-    elif grep -q "^$key=" "$KCFG"; then
-        sed -i "s|^$key=.*$|$key=$value|" "$KCFG"
-    else
-        printf '%s=%s\\n' "$key" "$value" >> "$KCFG"
-    fi
-}
-
-set_kcfg CONFIG_EXPERIMENTAL y
-set_kcfg CONFIG_NETFILTER_TPROXY m
-set_kcfg CONFIG_NETFILTER_XT_TARGET_TPROXY m
-set_kcfg CONFIG_NETFILTER_XT_MATCH_SOCKET m
-set_kcfg CONFIG_NETFILTER_XT_TARGET_CONNMARK m
-set_kcfg CONFIG_NETFILTER_XT_MATCH_CONNMARK m
-set_kcfg CONFIG_IP_NF_MANGLE m
-set_kcfg CONFIG_IP6_NF_MANGLE m
-
-for option in \
-    CONFIG_EXPERIMENTAL=y \
-    CONFIG_NETFILTER_ADVANCED=y \
-    CONFIG_NETFILTER_TPROXY=m \
-    CONFIG_NETFILTER_XT_TARGET_TPROXY=m \
-    CONFIG_NETFILTER_XT_MATCH_SOCKET=m \
-    CONFIG_NETFILTER_XT_TARGET_CONNMARK=m \
-    CONFIG_NETFILTER_XT_MATCH_CONNMARK=m \
-    CONFIG_IP_NF_MANGLE=m \
-    CONFIG_IP6_NF_MANGLE=m \
-    CONFIG_IP_MULTIPLE_TABLES=y \
-    CONFIG_IPV6_MULTIPLE_TABLES=y; do
-    grep -q "^$option$" "$KCFG" || {
-        echo "ERROR: required TPROXY kernel option missing: $option"
-        exit 1
-    }
-done
-
-BUILD_CONFIG="configs.build/tl-c5-v4.config"
-for option in CONFIG_FIRMWARE_INCLUDE_TPROXY=y CONFIG_FIRMWARE_INCLUDE_IPSET=y CONFIG_FIRMWARE_INCLUDE_TG_WS_PROXY_RS=y CONFIG_FIRMWARE_INCLUDE_ZAPRET2=y; do
-    grep -q "^$option$" "$BUILD_CONFIG" || {
-        echo "ERROR: required Archer build option missing: $option"
-        exit 1
-    }
-done
-
-if [[ ! -f "$ZAPRET2_DIR/Makefile" ]]; then
-    echo "ERROR: Padavan zapret2 Makefile not found: $ZAPRET2_DIR/Makefile"
-    exit 1
-fi
-
-if ! grep -q '^SRC_VER = 1.0.9$' "$ZAPRET2_DIR/Makefile"; then
-    echo "ERROR: expected Padavan zapret2 v1.0.9 source recipe."
-    exit 1
-fi
-
-if [[ ! -s "$NFQWS2_PATCH" ]]; then
-    echo "ERROR: nfqws2-keenetic fastpath patch not found: $NFQWS2_PATCH"
-    exit 1
-fi
-
-install -m 0644 "$NFQWS2_PATCH" "$ZAPRET2_DIR/patches/001-tls-reasm-fastpath.patch"
-
-# Runtime blobs referenced by the nfqws2-keenetic TCP/QUIC profile.
-# Pin the upstream source revision for reproducible firmware builds.
-BLOB_REV="65bf522639ab2bf7e295cdbac47b59177ba92805"
-BLOB_DIR="padavan-ng/trunk/user/zapret/config/strategy2/blobs"
-mkdir -p "$BLOB_DIR"
-
-while IFS=: read -r blob expected_size; do
-    blob_path="$BLOB_DIR/$blob"
-    tmp_path="$blob_path.tmp"
-    url="https://raw.githubusercontent.com/nfqws/nfqws2-keenetic/$BLOB_REV/etc/nfqws2/blobs/$blob"
-
-    if [[ -s "$blob_path" ]] && [[ "$(stat -c %s "$blob_path")" == "$expected_size" ]]; then
-        continue
-    fi
-
-    rm -f "$tmp_path"
-    wget -q --tries=5 --timeout=30 -O "$tmp_path" "$url"
-    actual_size="$(stat -c %s "$tmp_path")"
-    if [[ "$actual_size" != "$expected_size" ]]; then
-        echo "ERROR: invalid NFQWS2 blob $blob (expected $expected_size bytes, got $actual_size)"
-        exit 1
-    fi
-    mv "$tmp_path" "$blob_path"
-done <<'BLOBS'
-quic_initial.bin:1200
-tls_clienthello.bin:681
-tls_clienthello2.bin:661
-stun2.bin:120
-zero64.bin:64
-BLOBS
-
-echo "Archer C5 v4: NFQUEUE, NFQWS2 fastpath workaround and runtime blobs enabled."
+echo "Archer C5 v4: NFQUEUE, NFQWS2, TPROXY and pinned MIPS Rust proxy prepared."
