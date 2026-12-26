@@ -119,6 +119,18 @@ grep -q 'tg-ws-proxy-rs.sh apply' "$FIREWALL_SOURCE" || {
     echo "ERROR: Padavan firewall rebuild hook for Rust TPROXY is missing"
     exit 1
 }
+grep -q 'nvram_match("tg_rust_enable", "1")' "$FIREWALL_SOURCE" || {
+    echo "ERROR: HW-NAT is not disabled before Rust TPROXY activation"
+    exit 1
+}
+grep -q '!nvram_match("tg_rust_enable", "1")' "$FIREWALL_SOURCE" || {
+    echo "ERROR: user's HW-NAT mode is not restored after Rust TPROXY shutdown"
+    exit 1
+}
+if [[ "$(grep -c 'reload_nat_modules();' "$FIREWALL_SOURCE")" -lt 2 ]]; then
+    echo "ERROR: expected pre-enable and post-disable HW-NAT reload hooks"
+    exit 1
+}
 grep -q 'tg_rust_enable' "$NETWORK_SOURCE" || {
     echo "ERROR: hardware NAT is not gated by Rust tunnel state"
     exit 1
