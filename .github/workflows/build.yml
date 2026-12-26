@@ -8,9 +8,6 @@ concurrency:
 
 on:
   workflow_dispatch:
-  push:
-    branches:
-      - experiment/archer-c5-v4-tg-rust
 
 jobs:
   build:
