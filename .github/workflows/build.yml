@@ -48,7 +48,9 @@ jobs:
       run: |
         git config --global --add safe.directory '*'
         git clone -b "${{ env.PADAVAN_BRANCH }}" "${{ env.PADAVAN_REPO }}" padavan-ng --depth=1
-        git -C padavan-ng checkout "${{ env.PADAVAN_COMMIT }}"
+        git -C padavan-ng fetch --depth=1 origin "${{ env.PADAVAN_COMMIT }}"
+        git -C padavan-ng checkout --detach "${{ env.PADAVAN_COMMIT }}"
+        test "$(git -C padavan-ng rev-parse HEAD)" = "${{ env.PADAVAN_COMMIT }}"
 
         ARCH=""
         case "${{ env.PADAVAN_TOOLCHAIN_URL }}" in
