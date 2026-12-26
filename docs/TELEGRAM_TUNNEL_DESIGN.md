@@ -41,6 +41,8 @@ The proxy must start with:
 
 The default-domain fetch has a built-in fallback list. Startup and all error paths must be tested to prove the pins do not permit direct TCP fallback. TLS certificate verification remains enabled; do not enable invalid-certificate, HTTP fallback, or fronting options.
 
+Privacy note: the public Cloudflare-proxied domains are third-party intermediaries, not Telegram-operated endpoints. The intermediary can observe connection metadata (client/edge IPs, timing, volume, and domain/DC routing); MTProto payload remains encrypted between the client and Telegram server. This reduces exposure of message content but does not hide metadata or make the domain operator trusted.
+
 The runtime control script is `/usr/sbin/tg-ws-proxy-rs.sh` with `enable`, `disable`, `status`, and `check` actions. The NVRAM flag `tg_rust_enable` is unset/off by default; enabling/disabling triggers a firewall rebuild. No USB storage or Entware path is used. The current control surface is SSH/CLI; a WebUI toggle is not part of this first prototype.
 
 ## Padavan packet path
