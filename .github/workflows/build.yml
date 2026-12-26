@@ -7,6 +7,9 @@ concurrency:
   cancel-in-progress: true
 
 on:
+  push:
+    branches:
+      - experiment/archer-c5-v4-tg-rust
   workflow_dispatch:
 
 jobs:
