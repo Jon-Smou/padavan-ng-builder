@@ -14,6 +14,46 @@ def replace_once(path: str, old: str, new: str) -> None:
     file.write_text(text.replace(old, new, 1))
 
 replace_once(
+    "Cargo.toml",
+    "opt-level = 3\\nlto = true\\ncodegen-units = 1\\nstrip = true\\n",
+    """opt-level = "s"
+lto = true
+codegen-units = 1
+strip = true
+panic = "abort"
+
+# Keep the cryptographic and async hot paths fully optimized; size-optimize
+# the CLI, parsing, and non-critical glue for the constrained router flash.
+[profile.release.package.aes]
+opt-level = 3
+[profile.release.package.ctr]
+opt-level = 3
+[profile.release.package.cipher]
+opt-level = 3
+[profile.release.package.sha2]
+opt-level = 3
+[profile.release.package.hmac]
+opt-level = 3
+[profile.release.package.ring]
+opt-level = 3
+[profile.release.package.tokio]
+opt-level = 3
+[profile.release.package.rustls]
+opt-level = 3
+[profile.release.package.tokio-rustls]
+opt-level = 3
+[profile.release.package.tokio-tungstenite]
+opt-level = 3
+[profile.release.package.tungstenite]
+opt-level = 3
+[profile.release.package.h2]
+opt-level = 3
+[profile.release.package.bytes]
+opt-level = 3
+""",
+)
+
+replace_once(
     "src/config.rs",
     "    pub transparent: bool,\n",
     """    pub transparent: bool,
