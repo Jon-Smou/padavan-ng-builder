@@ -5,6 +5,8 @@ PADAVAN_DIR="${PADAVAN_DIR:-padavan-ng}"
 KCFG="$PADAVAN_DIR/trunk/configs/boards/TPLINK/TL_C5-V4/kernel-3.4.x.config"
 ZAPRET2_DIR="$PADAVAN_DIR/trunk/user/zapret/zapret2"
 NFQWS2_PATCH="patches/001-tls-reasm-fastpath.patch"
+PATCH_SCRIPT="patches/patch_tg_ws_proxy_rs.py"
+NETWORK_VERIFY="patches/verify_tg_proxy_networks.py"
 BUILD_CONFIG="configs.build/tl-c5-v4.config"
 
 if [[ ! -f "$KCFG" ]]; then
