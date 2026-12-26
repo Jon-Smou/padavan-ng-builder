@@ -52,7 +52,7 @@ The default-domain fetch has a built-in fallback list. Startup and all error pat
 - IPv6 must be intercepted with working ip6tables TPROXY and policy routing or blocked for Telegram DC destinations while the feature is enabled. No silent IPv6 bypass is acceptable.
 - Zapret2 remains enabled. TPROXY chains and marks must be distinct; establish and test ordering so Telegram goes to the Rust tunnel and unrelated traffic keeps the existing Zapret2 path.
 
-The Padavan firewall rebuild path in this source calls `restore_app_rules()`, then `SCRIPT_POST_FIREWALL`, then `/opt/bin/update_iptables.sh update`, and subsequently attempts to unload unused mangle modules. Any Rust TPROXY rule installer must be idempotent and run after user/opt firewall scripts but before mangle-module cleanup. It must survive DHCP renewals, WAN reconnects, and repeated firewall rebuilds.
+The Padavan firewall rebuild path in this source calls `restore_app_rules()`, then `/etc/storage/post_iptables_script.sh` (the current `SCRIPT_POST_FIREWALL` path), then `/opt/bin/update_iptables.sh update`, and subsequently attempts to unload unused mangle modules. Any Rust TPROXY rule installer must be idempotent and run after user/opt firewall scripts but before mangle-module cleanup. It must survive DHCP renewals, WAN reconnects, and repeated firewall rebuilds.
 
 ## Kernel and userspace requirements
 
