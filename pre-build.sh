@@ -267,7 +267,7 @@ if readelf -d "$TG_BIN" 2>/dev/null | grep -q "NEEDED"; then
     exit 1
 fi
 
-upx -9 --lzma "$TG_BIN"
+upx --ultra-brute --lzma "$TG_BIN"
 upx -t "$TG_BIN"
 qemu-mipsel-static "$TG_BIN" --version
 
