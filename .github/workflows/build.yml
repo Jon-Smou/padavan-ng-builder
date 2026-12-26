@@ -79,7 +79,7 @@ jobs:
 
     - name: Build firmware
       run: |
-        set +e
+        set -euo pipefail
         for cfg in $(ls configs.build/*.config); do
             cp -f "$cfg" padavan-ng/trunk/.config
             echo "::group::Build $(basename "$cfg" .config)"
@@ -97,11 +97,17 @@ jobs:
                 libc_dir=$(make -sC libc print-SRC_NAME)
                 [ -d "libc/$libc_dir" ] && rm -rf "libc/$libc_dir"
 
-                ./build_firmware.sh > "$TEMP_LOG" 2>&1
+                build_status=0
+                ./build_firmware.sh > "$TEMP_LOG" 2>&1 || build_status=$?
 
                 echo "Showing last 589 lines:"
                 tail -n 589 "$TEMP_LOG"
                 rm -f "$TEMP_LOG"
+
+                if ((build_status != 0)); then
+                    echo "ERROR: firmware build failed with exit code $build_status"
+                    exit "$build_status"
+                fi
             )
             popd
 
