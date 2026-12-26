@@ -208,6 +208,7 @@ if [[ "$actual_commit" != "$TG_COMMIT" ]]; then
     exit 1
 fi
 
+sh -n "$PADAVAN_DIR/trunk/user/tg-ws-proxy-rs/tg-ws-proxy-rs.sh"
 python3 "$NETWORK_VERIFY" "$TG_SRC" "$PADAVAN_DIR/trunk/user/tg-ws-proxy-rs/tg-ws-proxy-rs.sh"
 python3 "$PATCH_SCRIPT" "$TG_SRC"
 (
