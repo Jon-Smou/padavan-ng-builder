@@ -14,7 +14,7 @@ source = (root / "src/inbound/socks.rs").read_text()
 
 def source_block(name: str) -> str:
     match = re.search(
-        rf"pub\\(crate\\) const {name}:.*?= &\\[(.*?)\\];",
+        rf"pub\(crate\) const {name}:.*?= &\[(.*?)\];",
         source,
         re.S,
     )
@@ -27,10 +27,10 @@ ranges = source_block("TELEGRAM_RANGES")
 
 rust_v4_exact = {
     str(IPv4Address(tuple(map(int, values))))
-    for values in re.findall(r"v4\\((\\d+),\\s*(\\d+),\\s*(\\d+),\\s*(\\d+)\\)", dc)
+    for values in re.findall(r"v4\((\d+),\s*(\d+),\s*(\d+),\s*(\d+)\)", dc)
 }
 rust_v6_exact = set()
-for values in re.findall(r"Ipv6Addr::new\\(([^)]*)\\)", dc):
+for values in re.findall(r"Ipv6Addr::new\(([^)]*)\)", dc):
     parts = [int(part.strip(), 0) for part in values.split(",")]
     rust_v6_exact.add(str(IPv6Address(int.from_bytes(
         b"".join(part.to_bytes(2, "big") for part in parts), "big"
@@ -38,14 +38,14 @@ for values in re.findall(r"Ipv6Addr::new\\(([^)]*)\\)", dc):
 
 rust_v4_ranges = set()
 for a, b, c, d, prefix in re.findall(
-    r"v4\\((\\d+),\\s*(\\d+),\\s*(\\d+),\\s*(\\d+)\\),\\s*(\\d+)",
+    r"v4\((\d+),\s*(\d+),\s*(\d+),\s*(\d+)\),\s*(\d+)",
     ranges,
 ):
     rust_v4_ranges.add(str(IPv4Network((IPv4Address((int(a) << 24) | (int(b) << 16) | (int(c) << 8) | int(d)), int(prefix)), strict=False)))
 
 rust_v6_ranges = set()
 for a, b, c, prefix in re.findall(
-    r"v6\\((0x[0-9a-fA-F]+),\\s*(0x[0-9a-fA-F]+),\\s*(0x[0-9a-fA-F]+)\\),\\s*(\\d+)",
+    r"v6\((0x[0-9a-fA-F]+),\s*(0x[0-9a-fA-F]+),\s*(0x[0-9a-fA-F]+)\),\s*(\d+)",
     ranges,
 ):
     addr = IPv6Address((int(a, 0) << 112) | (int(b, 0) << 96) | (int(c, 0) << 80))
