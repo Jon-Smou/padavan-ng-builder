@@ -62,4 +62,35 @@ fn transparent_external_firewall_is_opt_in() {
 if "fn transparent_external_firewall_is_opt_in()" not in test_text:
     test_file.write_text(test_text.rstrip() + "\n" + test)
 
+pin_test = """
+#[test]
+fn telegram_tunnel_pins_cfproxy_for_normal_and_media_without_tcp() {
+    let cfg = Config::try_parse_from([
+        "tg-ws-proxy",
+        "--transparent",
+        "--port",
+        "15000",
+        "--default-domains",
+        "--pinned-upstream",
+        "cfproxy",
+        "--pinned-media-upstream",
+        "cfproxy",
+        "--outbound-mark",
+        "0x02000000",
+        "--no-outbound-proxy",
+    ])
+    .unwrap();
+
+    let expected = [UpstreamTier::Cfproxy];
+    assert_eq!(cfg.forced_upstreams(false), Some(expected.as_slice()));
+    assert_eq!(cfg.forced_upstreams(true), Some(expected.as_slice()));
+    assert!(!cfg.forced_upstreams(false).unwrap().contains(&UpstreamTier::Tcp));
+    assert!(!cfg.forced_upstreams(true).unwrap().contains(&UpstreamTier::Tcp));
+}
+"""
+test_text = test_file.read_text()
+if "fn telegram_tunnel_pins_cfproxy_for_normal_and_media_without_tcp()" not in test_text:
+    test_file.write_text(test_text.rstrip() + "\n" + pin_test)
+
+
 print("Applied Padavan external-firewall patch to tg-ws-proxy-rs.")
