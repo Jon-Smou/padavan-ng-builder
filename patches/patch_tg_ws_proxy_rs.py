@@ -15,7 +15,7 @@ def replace_once(path: str, old: str, new: str) -> None:
 
 replace_once(
     "Cargo.toml",
-    "opt-level = 3\\nlto = true\\ncodegen-units = 1\\nstrip = true\\n",
+    "opt-level = 3\nlto = true\ncodegen-units = 1\nstrip = true\n",
     """opt-level = "s"
 lto = true
 codegen-units = 1
