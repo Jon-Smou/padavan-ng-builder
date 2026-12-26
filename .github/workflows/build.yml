@@ -4,11 +4,6 @@ run-name: "Build firmware #${{ github.run_number }}"
 
 on:
   workflow_dispatch:
-  push:
-    branches:
-      - build/tl-c5-v4-nfqws2-lean
-      - feature/archer-c5-v4-russia-doh-dot
-      - experiment/archer-c5-v4-tg-rust
 
 jobs:
   build:
