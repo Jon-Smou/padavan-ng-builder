@@ -257,7 +257,10 @@ qemu-mipsel-static "$TG_BIN" --version
 TG_PACKAGE="$PADAVAN_DIR/trunk/user/tg-ws-proxy-rs"
 mkdir -p "$TG_PACKAGE"
 install -m 0755 "$TG_BIN" "$TG_PACKAGE/tg-ws-proxy-rs"
-sha256sum "$TG_PACKAGE/tg-ws-proxy-rs"
-printf 'upstream_tag=%s\nupstream_commit=%s\n' "$TG_TAG" "$TG_COMMIT" > "$TG_PACKAGE/buildinfo"
+binary_sha256="$(sha256sum "$TG_PACKAGE/tg-ws-proxy-rs" | awk '{print $1}')"
+binary_size="$(stat -c %s "$TG_PACKAGE/tg-ws-proxy-rs")"
+echo "Rust proxy binary: $binary_size bytes, SHA-256 $binary_sha256"
+printf 'upstream_tag=%s\nupstream_commit=%s\nbinary_sha256=%s\nbinary_size=%s\n' \
+    "$TG_TAG" "$TG_COMMIT" "$binary_sha256" "$binary_size" > "$TG_PACKAGE/buildinfo"
 
 echo "Archer C5 v4: NFQUEUE, NFQWS2, TPROXY and pinned MIPS Rust proxy prepared."
