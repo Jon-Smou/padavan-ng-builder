@@ -25,10 +25,175 @@ if ! grep -q '^CONFIG_NETFILTER_NETLINK_QUEUE=m$' "$KCFG"; then
     exit 1
 fi
 
-if ! grep -q '^CONFIG_NETFILTER_XT_TARGET_NFQUEUE=m$' "$KCFG"; then
+if ! grep -q '^CONFIG_NETFILTER_XT_TARGET_NFQUEUE=mif [[ ! -f "$ZAPRET2_DIR/Makefile" ]]; then
+    echo "ERROR: Padavan zapret2 Makefile not found: $ZAPRET2_DIR/Makefile"
+    exit 1
+fi
+
+if ! grep -q '^SRC_VER = 1.0.9$' "$ZAPRET2_DIR/Makefile"; then
+    echo "ERROR: expected Padavan zapret2 v1.0.9 source recipe."
+    exit 1
+fi
+
+if [[ ! -s "$NFQWS2_PATCH" ]]; then
+    echo "ERROR: nfqws2-keenetic fastpath patch not found: $NFQWS2_PATCH"
+    exit 1
+fi
+
+install -m 0644 "$NFQWS2_PATCH" "$ZAPRET2_DIR/patches/001-tls-reasm-fastpath.patch"
+
+# Runtime blobs referenced by the nfqws2-keenetic TCP/QUIC profile.
+# Pin the upstream source revision for reproducible firmware builds.
+BLOB_REV="65bf522639ab2bf7e295cdbac47b59177ba92805"
+BLOB_DIR="padavan-ng/trunk/user/zapret/config/strategy2/blobs"
+mkdir -p "$BLOB_DIR"
+
+while IFS=: read -r blob expected_size; do
+    blob_path="$BLOB_DIR/$blob"
+    tmp_path="$blob_path.tmp"
+    url="https://raw.githubusercontent.com/nfqws/nfqws2-keenetic/$BLOB_REV/etc/nfqws2/blobs/$blob"
+
+    if [[ -s "$blob_path" ]] && [[ "$(stat -c %s "$blob_path")" == "$expected_size" ]]; then
+        continue
+    fi
+
+    rm -f "$tmp_path"
+    wget -q --tries=5 --timeout=30 -O "$tmp_path" "$url"
+    actual_size="$(stat -c %s "$tmp_path")"
+    if [[ "$actual_size" != "$expected_size" ]]; then
+        echo "ERROR: invalid NFQWS2 blob $blob (expected $expected_size bytes, got $actual_size)"
+        exit 1
+    fi
+    mv "$tmp_path" "$blob_path"
+done <<'BLOBS'
+quic_initial.bin:1200
+tls_clienthello.bin:681
+tls_clienthello2.bin:661
+stun2.bin:120
+zero64.bin:64
+BLOBS
+
+# Build a Padavan-compatible Rust daemon from an immutable upstream revision.
+# The upstream nftables backend is bypassed by a small, tested source patch;
+# Padavan owns all iptables and policy-routing rules.
+TG_REPO="https://github.com/valnesfjord/tg-ws-proxy-rs.git"
+TG_TAG="v2.9.1"
+TG_COMMIT="fb764f716504a876b72adb38abd7bacbc117c590"
+TG_SRC="tg-ws-proxy-rs-src"
+PATCH_SCRIPT="patches/patch_tg_ws_proxy_rs.py"
+
+if [[ ! -s "$PATCH_SCRIPT" ]]; then
+    echo "ERROR: Rust proxy compatibility patch missing: $PATCH_SCRIPT"
+    exit 1
+fi
+
+rm -rf "$TG_SRC"
+git clone --depth 1 --branch "$TG_TAG" "$TG_REPO" "$TG_SRC"
+actual_commit="$(git -C "$TG_SRC" rev-parse HEAD)"
+if [[ "$actual_commit" != "$TG_COMMIT" ]]; then
+    echo "ERROR: unexpected tg-ws-proxy-rs source commit: $actual_commit"
+    exit 1
+fi
+
+python3 "$PATCH_SCRIPT" "$TG_SRC"
+(
+    cd "$TG_SRC"
+    cargo +nightly test --locked
+    cargo +nightly install cross --locked
+    export PATH="$HOME/.cargo/bin:$PATH"
+
+    RUSTFLAGS="-C target-feature=+crt-static -C link-self-contained=no" \
+        cross +nightly build --release --bin tg-ws-proxy \
+        --target mipsel-unknown-linux-musl -Z build-std=std,panic_abort
+)
+
+# UPX 4.2.4 is intentional: UPX 5.x requires memfd_create (Linux >= 3.17),
+# which is unavailable on the Archer's 3.4.112 kernel.
+UPX_TMP="$(mktemp -d)"
+UPX_URL="https://github.com/upx/upx/releases/download/v4.2.4/upx-4.2.4-amd64_linux.tar.xz"
+wget -q --tries=5 --timeout=30 -O "$UPX_TMP/upx.tar.xz" "$UPX_URL"
+[[ "$(stat -c %s "$UPX_TMP/upx.tar.xz")" == "590272" ]] || {
+    echo "ERROR: unexpected UPX 4.2.4 archive size"
+    exit 1
+}
+tar -xJf "$UPX_TMP/upx.tar.xz" -C "$UPX_TMP"
+UPX_BIN="$(find "$UPX_TMP" -type f -name upx | head -n 1)"
+[[ -n "$UPX_BIN" ]] || { echo "ERROR: UPX executable not found"; exit 1; }
+install -m 0755 "$UPX_BIN" /usr/local/bin/upx
+upx --version | grep -q "4.2.4" || { echo "ERROR: wrong UPX version"; exit 1; }
+
+TG_BIN="$TG_SRC/target/mipsel-unknown-linux-musl/release/tg-ws-proxy"
+[[ -s "$TG_BIN" ]] || { echo "ERROR: MIPS Rust binary not built"; exit 1; }
+file "$TG_BIN" | grep -qi "MIPS" || { echo "ERROR: Rust binary is not MIPS"; exit 1; }
+if readelf -d "$TG_BIN" 2>/dev/null | grep -q "NEEDED"; then
+    echo "ERROR: Rust binary is not fully static"
+    exit 1
+fi
+
+upx -9 --lzma "$TG_BIN"
+upx -t "$TG_BIN"
+qemu-mipsel-static "$TG_BIN" --version
+
+TG_PACKAGE="padavan-ng/trunk/user/tg-ws-proxy-rs"
+mkdir -p "$TG_PACKAGE"
+install -m 0755 "$TG_BIN" "$TG_PACKAGE/tg-ws-proxy-rs"
+sha256sum "$TG_PACKAGE/tg-ws-proxy-rs"
+printf 'upstream_tag=%s\\nupstream_commit=%s\\n' "$TG_TAG" "$TG_COMMIT" > "$TG_PACKAGE/buildinfo"
+
+echo "Archer C5 v4: NFQUEUE, NFQWS2 fastpath workaround and runtime blobs enabled."
+ "$KCFG"; then
     echo "ERROR: NETFILTER_XT_TARGET_NFQUEUE=m was not applied."
     exit 1
 fi
+
+# Enable only the kernel pieces required for IPv4/IPv6 TPROXY. EXPERIMENTAL
+# unlocks these legacy kernel options; it does not enable unrelated features.
+set_kcfg() {
+    local key="$1"
+    local value="$2"
+    if grep -q "^# $key is not set$" "$KCFG"; then
+        sed -i "s|^# $key is not set$|$key=$value|" "$KCFG"
+    elif grep -q "^$key=" "$KCFG"; then
+        sed -i "s|^$key=.*$|$key=$value|" "$KCFG"
+    else
+        printf '%s=%s\\n' "$key" "$value" >> "$KCFG"
+    fi
+}
+
+set_kcfg CONFIG_EXPERIMENTAL y
+set_kcfg CONFIG_NETFILTER_TPROXY m
+set_kcfg CONFIG_NETFILTER_XT_TARGET_TPROXY m
+set_kcfg CONFIG_NETFILTER_XT_MATCH_SOCKET m
+set_kcfg CONFIG_NETFILTER_XT_TARGET_CONNMARK m
+set_kcfg CONFIG_NETFILTER_XT_MATCH_CONNMARK m
+set_kcfg CONFIG_IP_NF_MANGLE m
+set_kcfg CONFIG_IP6_NF_MANGLE m
+
+for option in \
+    CONFIG_EXPERIMENTAL=y \
+    CONFIG_NETFILTER_ADVANCED=y \
+    CONFIG_NETFILTER_TPROXY=m \
+    CONFIG_NETFILTER_XT_TARGET_TPROXY=m \
+    CONFIG_NETFILTER_XT_MATCH_SOCKET=m \
+    CONFIG_NETFILTER_XT_TARGET_CONNMARK=m \
+    CONFIG_NETFILTER_XT_MATCH_CONNMARK=m \
+    CONFIG_IP_NF_MANGLE=m \
+    CONFIG_IP6_NF_MANGLE=m \
+    CONFIG_IP_MULTIPLE_TABLES=y \
+    CONFIG_IPV6_MULTIPLE_TABLES=y; do
+    grep -q "^$option$" "$KCFG" || {
+        echo "ERROR: required TPROXY kernel option missing: $option"
+        exit 1
+    }
+done
+
+BUILD_CONFIG="configs.build/tl-c5-v4.config"
+for option in CONFIG_FIRMWARE_INCLUDE_TPROXY=y CONFIG_FIRMWARE_INCLUDE_IPSET=y CONFIG_FIRMWARE_INCLUDE_TG_WS_PROXY_RS=y CONFIG_FIRMWARE_INCLUDE_ZAPRET2=y; do
+    grep -q "^$option$" "$BUILD_CONFIG" || {
+        echo "ERROR: required Archer build option missing: $option"
+        exit 1
+    }
+done
 
 if [[ ! -f "$ZAPRET2_DIR/Makefile" ]]; then
     echo "ERROR: Padavan zapret2 Makefile not found: $ZAPRET2_DIR/Makefile"
