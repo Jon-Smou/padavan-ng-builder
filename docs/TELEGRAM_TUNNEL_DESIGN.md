@@ -1,6 +1,6 @@
 # Archer C5 v4 Telegram-only transparent tunnel — design checkpoint
 
-Status: implementation branch only. No firmware build or router flash has been run.
+Status: implementation branch only. A preliminary firmware build completed but failed the flash-partition size gate; no accepted firmware artifact has been published and no router flash or hardware test has been run.
 
 ## Protected baseline and scope
 
@@ -79,7 +79,13 @@ Build #90 image: 6,029,316 bytes.
 Firmware partition: 7,864,320 bytes.
 Raw image headroom: 1,835,004 bytes.
 
-The upstream normal MIPS binary is too large for this headroom. UPX 4.2.4 compression is a candidate, not an accepted solution. Measure the actual uncompressed and compressed binary, test that the compressed binary runs on Linux 3.4, and measure peak RAM/CPU on the router. Do not use UPX 5.x because its newer stub may require kernel features unavailable on Linux 3.4.
+The upstream normal MIPS binary is too large for this headroom. A preliminary CI build measured:
+- UPX 4.2.4-compressed MIPS binary: 1,893,136 bytes;
+- firmware image: 7,929,860 bytes;
+- partition limit: 7,864,320 bytes;
+- oversize: 65,540 bytes.
+
+The build was correctly rejected and no firmware artifact was uploaded. The compressed binary passed the build runner's QEMU `--version` execution test, but this does not prove runtime compatibility or memory use on the router's Linux 3.4.112 kernel. The current size experiment uses `opt-level="s"` for the main/non-hot code, keeps crypto and async hot-path crates at `opt-level=3`, sets panic-abort, and tries UPX 4.2.4 `--ultra-brute --lzma`. This remains unaccepted until the next image fits with a safe margin and the real router is tested. Do not use UPX 5.x because its newer stub may require kernel features unavailable on Linux 3.4.
 
 Do not remove DoH/DoT yet. The Build #90 config includes Stubby and DoH; retain them until the real binary, kernel modules, and scripts are measured. Remove them only if the final image cannot fit with a safe margin and after an explicit decision.
 
