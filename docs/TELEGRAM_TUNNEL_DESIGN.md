@@ -43,26 +43,29 @@ The default-domain fetch has a built-in fallback list. Startup and all error pat
 
 ## Padavan packet path
 
-- Candidate LAN bridge is Padavan's `IFNAME_BR` (normally `br0`); confirm from the exact board/runtime before installing rules.
-- Use dedicated ipset sets for Telegram IPv4 and IPv6 CIDRs, and separate iptables/ip6tables mangle chains.
-- Use a dedicated packet-mark bit that does not overlap Zapret2's known `0x40000000` desync mark or `0x10000000` client mark. `0x20000000` is only a candidate until all mark users and multi-WAN paths are audited.
-- TPROXY sends only TCP packets in the Telegram sets to the Rust listener. Policy routing sends only the dedicated mark to a local route via loopback.
-- Explicitly deny access to the listener port from WAN on IPv4 and IPv6. The listener binds wildcard transparent sockets; firewall isolation is mandatory.
+- Archer C5 v4 uses the Padavan LAN bridge `br0`; the adapter scopes interception to this interface.
+- Use dedicated ipset sets for Telegram IPv4/IPv6 CIDRs plus the exact DC IP map from the pinned Rust source, and separate iptables/ip6tables mangle chains.
+- The current adapter reserves TPROXY mark `0x01000000` and Rust outbound-socket mark `0x02000000`. Zapret2's fixed marks are `0x40000000` (desync) and `0x10000000` (allowed clients). The active strategy9 profile has no dynamic `--filter-mark`; any custom strategy using named filter marks must be checked for collisions before activation.
+- TPROXY sends only TCP packets in the Telegram sets to the Rust listener. Policy routing sends only the dedicated TPROXY mark to a local route via loopback.
+- The adapter installs static Telegram TCP drops in FORWARD before touching IPSet/TPROXY, then replaces them with IPSet-based fail-closed guards only after the sets and rules are ready. If IPSet or TPROXY setup fails, static drops remain.
+- Explicitly deny access to the listener port from WAN on IPv4 and IPv6. The listener binds wildcard transparent sockets; the input guard allows only TPROXY-marked LAN packets and drops direct connections to the listener port.
 - Do not redirect DNS 53/853, router-originated traffic, DNAT traffic, or non-Telegram destinations.
 - IPv6 must be intercepted with working ip6tables TPROXY and policy routing or blocked for Telegram DC destinations while the feature is enabled. No silent IPv6 bypass is acceptable.
 - Zapret2 remains enabled. TPROXY chains and marks must be distinct; establish and test ordering so Telegram goes to the Rust tunnel and unrelated traffic keeps the existing Zapret2 path.
 
-The Padavan firewall rebuild path in this source calls `restore_app_rules()`, then `/etc/storage/post_iptables_script.sh` (the current `SCRIPT_POST_FIREWALL` path), then `/opt/bin/update_iptables.sh update`, and subsequently attempts to unload unused mangle modules. Any Rust TPROXY rule installer must be idempotent and run after user/opt firewall scripts but before mangle-module cleanup. It must survive DHCP renewals, WAN reconnects, and repeated firewall rebuilds.
+The Padavan firewall rebuild path calls `restore_app_rules()`, then `/etc/storage/post_iptables_script.sh` (the `SCRIPT_POST_FIREWALL` path), then `/opt/bin/update_iptables.sh update`, and subsequently attempts to unload unused mangle modules. The Rust adapter runs after user/opt firewall scripts but before mangle-module cleanup. The same adapter is re-applied after Zapret2 starts because Zapret2 may insert its PREROUTING jump at position 1. It must survive DHCP renewals, WAN reconnects, and repeated firewall rebuilds.
+
+Hardware NAT is explicitly handled: `net.c` refuses to enable HW-NAT while `tg_rust_enable=1`; `firewall_ex.c` calls `reload_nat_modules()` before restoring app rules when the tunnel is enabled, so offload is disabled before Zapret/TProxy setup. When the service is disabled, the adapter is stopped first and `reload_nat_modules()` restores the user's configured HW-NAT mode. WAN reconnect logic sees the same NVRAM guard.
 
 ## Kernel and userspace requirements
 
 Linux 3.4 kernel configuration shows:
 - `NETFILTER_TPROXY` depends on `EXPERIMENTAL`, `IP_NF_MANGLE`, and `NETFILTER_ADVANCED`.
 - `NETFILTER_XT_TARGET_TPROXY` depends on `NETFILTER_TPROXY` and `NETFILTER_XTABLES`.
-- `NETFILTER_XT_MATCH_SOCKET` depends on `NETFILTER_TPROXY`.
-- Padavan's iptables Makefile already has conditional build hooks for `libxt_TPROXY` and `libxt_socket`.
+- The adapter also requires `NETFILTER_XT_TARGET_CONNMARK`, `NETFILTER_XT_MATCH_CONNMARK`, `IP_SET`, `IP_SET_HASH_NET`, and `NETFILTER_XT_SET` for connection pinning and IPv4/IPv6 CIDR sets.
+- Padavan's iptables Makefile has conditional build hooks for `libxt_TPROXY` and `libxt_set`; `libxt_connmark` is included by the existing build. The current adapter does not use the socket match, so `NETFILTER_XT_MATCH_SOCKET` is deliberately not enabled.
 
-Enable only the required options; do not turn on unrelated experimental features. Verify the generated kernel config, modules, iptables extensions, and ip6tables extension in the built image.
+The Build #90 kernel config had IP_SET disabled even though the userspace IPSet option was enabled. The builder's pre-build step now explicitly enables the kernel IPSet core, `hash:net`, and xtables set match. Enable only the required options; do not turn on unrelated experimental features. Verify the generated kernel config, modules, iptables extensions, and ip6tables extension in the built image.
 
 Hardware NAT may bypass netfilter interception. The exact runtime `hw_nat_mode` is not established yet. The code recalculates HW-NAT allowance in `reload_nat_modules()`; a robust integration must disable offload while the tunnel is enabled and prevent WAN reconnect logic from re-enabling it, then restore the user's original setting when disabled. Do not assume one-time module removal is sufficient.
 
