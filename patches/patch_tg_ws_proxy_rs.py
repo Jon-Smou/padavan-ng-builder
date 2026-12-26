@@ -49,11 +49,14 @@ fn transparent_external_firewall_is_opt_in() {
         "--port",
         "15000",
         "--transparent-external-firewall",
+        "--outbound-mark",
+        "0x02000000",
     ])
     .unwrap();
     assert!(cfg.transparent);
     assert!(cfg.transparent_external_firewall);
     assert_eq!(cfg.interception_port(), Some(15000));
+    assert_eq!(cfg.outbound_mark, Some(0x02000000));
 }
 """
 if "fn transparent_external_firewall_is_opt_in()" not in test_text:
