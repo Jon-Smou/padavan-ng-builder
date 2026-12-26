@@ -89,6 +89,42 @@ for option in \
     }
 done
 
+# Guard the cross-component hooks that keep TPROXY, NFQWS2 and HNAT coherent.
+TG_ADAPTER="$PADAVAN_DIR/trunk/user/tg-ws-proxy-rs/tg-ws-proxy-rs.sh"
+ZAPRET_SCRIPT="$PADAVAN_DIR/trunk/user/zapret/zapret.sh"
+FIREWALL_SOURCE="$PADAVAN_DIR/trunk/user/rc/firewall_ex.c"
+NETWORK_SOURCE="$PADAVAN_DIR/trunk/user/rc/net.c"
+SHUTDOWN_SOURCE="$PADAVAN_DIR/trunk/user/rc/rc.c"
+
+for file in "$TG_ADAPTER" "$ZAPRET_SCRIPT" "$FIREWALL_SOURCE" "$NETWORK_SOURCE" "$SHUTDOWN_SOURCE"; do
+    [[ -s "$file" ]] || { echo "ERROR: required Padavan integration file missing: $file"; exit 1; }
+done
+
+grep -q -- '--outbound-mark "$OUT_MARK"' "$TG_ADAPTER" || {
+    echo "ERROR: Rust proxy outbound mark is not configured"
+    exit 1
+}
+grep -q '0x02000000/0x02000000 -j RETURN' "$ZAPRET_SCRIPT" || {
+    echo "ERROR: Zapret2 does not exempt Rust proxy outbound sockets"
+    exit 1
+}
+grep -q 'tg-ws-proxy-rs.sh apply' "$ZAPRET_SCRIPT" || {
+    echo "ERROR: Zapret restart hook for Rust TPROXY is missing"
+    exit 1
+}
+grep -q 'tg-ws-proxy-rs.sh apply' "$FIREWALL_SOURCE" || {
+    echo "ERROR: Padavan firewall rebuild hook for Rust TPROXY is missing"
+    exit 1
+}
+grep -q 'tg_rust_enable' "$NETWORK_SOURCE" || {
+    echo "ERROR: hardware NAT is not gated by Rust tunnel state"
+    exit 1
+}
+grep -q 'tg-ws-proxy-rs.sh stop' "$SHUTDOWN_SOURCE" || {
+    echo "ERROR: Rust proxy shutdown hook is missing"
+    exit 1
+}
+
 if [[ ! -f "$ZAPRET2_DIR/Makefile" ]]; then
     echo "ERROR: Padavan zapret2 Makefile not found: $ZAPRET2_DIR/Makefile"
     exit 1
