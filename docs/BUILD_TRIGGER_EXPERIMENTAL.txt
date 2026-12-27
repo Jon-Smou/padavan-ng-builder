@@ -1,1 +1,1 @@
-One-off CI trigger for the experimental Archer C5 v4 Telegram Rust proxy build. This file is not firmware input and may be removed after the run.
+One-off CI trigger after correcting PADAVAN_COMMIT to include the fail-closed guard fix. Not firmware input.
