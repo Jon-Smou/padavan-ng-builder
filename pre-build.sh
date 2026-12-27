@@ -102,23 +102,36 @@ ZAPRET_SCRIPT="$PADAVAN_DIR/trunk/user/zapret/zapret.sh"
 FIREWALL_SOURCE="$PADAVAN_DIR/trunk/user/rc/firewall_ex.c"
 NETWORK_SOURCE="$PADAVAN_DIR/trunk/user/rc/net.c"
 SHUTDOWN_SOURCE="$PADAVAN_DIR/trunk/user/rc/rc.c"
-WEBUI_SOURCE="$PADAVAN_DIR/trunk/user/www/n56u_ribbon_fixed/Advanced_Services_Zapret.asp"
+WEBUI_SOURCE="$PADAVAN_DIR/trunk/user/www/n56u_ribbon_fixed/Advanced_Services_TgProxy.asp"
+ZAPRET_WEBUI_SOURCE="$PADAVAN_DIR/trunk/user/www/n56u_ribbon_fixed/Advanced_Services_Zapret.asp"
+STATE_WEBUI_SOURCE="$PADAVAN_DIR/trunk/user/www/n56u_ribbon_fixed/state.js"
 HTTPD_VARIABLES="$PADAVAN_DIR/trunk/user/httpd/variables.c"
 
-for file in "$TG_ADAPTER" "$ZAPRET_SCRIPT" "$FIREWALL_SOURCE" "$NETWORK_SOURCE" "$SHUTDOWN_SOURCE" "$WEBUI_SOURCE" "$HTTPD_VARIABLES"; do
+for file in "$TG_ADAPTER" "$ZAPRET_SCRIPT" "$FIREWALL_SOURCE" "$NETWORK_SOURCE" "$SHUTDOWN_SOURCE" "$WEBUI_SOURCE" "$ZAPRET_WEBUI_SOURCE" "$STATE_WEBUI_SOURCE" "$HTTPD_VARIABLES"; do
     [[ -s "$file" ]] || { echo "ERROR: required Padavan integration file missing: $file"; exit 1; }
 done
 
 sh -n "$TG_ADAPTER"
 
-# The service must be manageable from the stock Padavan NFQWS2 page and
-# remain disabled by default on a fresh flash.
+# The Telegram Rust proxy has its own Services tab, separate from NFQWS2.
 grep -q "init_itoggle('tg_rust_enable')" "$WEBUI_SOURCE" || {
-    echo "ERROR: Rust Telegram proxy toggle is missing from the web UI"
+    echo "ERROR: standalone Rust Telegram proxy toggle is missing from its web UI"
     exit 1
 }
 grep -q 'name="tg_rust_enable"' "$WEBUI_SOURCE" || {
-    echo "ERROR: Rust Telegram proxy NVRAM controls are missing from the web UI"
+    echo "ERROR: Rust Telegram proxy NVRAM controls are missing from its standalone page"
+    exit 1
+}
+if grep -q "init_itoggle('tg_rust_enable')" "$ZAPRET_WEBUI_SOURCE" || grep -q 'name="tg_rust_enable"' "$ZAPRET_WEBUI_SOURCE"; then
+    echo "ERROR: Rust Telegram proxy toggle must not remain embedded in the NFQWS2 page"
+    exit 1
+fi
+grep -q '"Telegram Proxy"' "$STATE_WEBUI_SOURCE" || {
+    echo "ERROR: standalone Telegram Proxy Services menu entry is missing"
+    exit 1
+}
+grep -q 'Advanced_Services_TgProxy.asp' "$STATE_WEBUI_SOURCE" || {
+    echo "ERROR: Telegram Proxy menu target is missing"
     exit 1
 }
 grep -q '"tg_rust_enable", "", NULL, EVM_RESTART_ZAPRET' "$HTTPD_VARIABLES" || {
