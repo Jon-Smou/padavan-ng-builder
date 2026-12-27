@@ -113,7 +113,7 @@ sh -n "$TG_ADAPTER"
 
 # The service must be manageable from the stock Padavan NFQWS2 page and
 # remain disabled by default on a fresh flash.
-grep -q 'init_itoggle(\x27tg_rust_enable\x27)' "$WEBUI_SOURCE" || {
+grep -q "init_itoggle('tg_rust_enable')" "$WEBUI_SOURCE" || {
     echo "ERROR: Rust Telegram proxy toggle is missing from the web UI"
     exit 1
 }
