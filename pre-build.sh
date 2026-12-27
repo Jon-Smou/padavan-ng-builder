@@ -102,12 +102,33 @@ ZAPRET_SCRIPT="$PADAVAN_DIR/trunk/user/zapret/zapret.sh"
 FIREWALL_SOURCE="$PADAVAN_DIR/trunk/user/rc/firewall_ex.c"
 NETWORK_SOURCE="$PADAVAN_DIR/trunk/user/rc/net.c"
 SHUTDOWN_SOURCE="$PADAVAN_DIR/trunk/user/rc/rc.c"
+WEBUI_SOURCE="$PADAVAN_DIR/trunk/user/www/n56u_ribbon_fixed/Advanced_Services_Zapret.asp"
+HTTPD_VARIABLES="$PADAVAN_DIR/trunk/user/httpd/variables.c"
 
-for file in "$TG_ADAPTER" "$ZAPRET_SCRIPT" "$FIREWALL_SOURCE" "$NETWORK_SOURCE" "$SHUTDOWN_SOURCE"; do
+for file in "$TG_ADAPTER" "$ZAPRET_SCRIPT" "$FIREWALL_SOURCE" "$NETWORK_SOURCE" "$SHUTDOWN_SOURCE" "$WEBUI_SOURCE" "$HTTPD_VARIABLES"; do
     [[ -s "$file" ]] || { echo "ERROR: required Padavan integration file missing: $file"; exit 1; }
 done
 
 sh -n "$TG_ADAPTER"
+
+# The service must be manageable from the stock Padavan NFQWS2 page and
+# remain disabled by default on a fresh flash.
+grep -q 'init_itoggle(\x27tg_rust_enable\x27)' "$WEBUI_SOURCE" || {
+    echo "ERROR: Rust Telegram proxy toggle is missing from the web UI"
+    exit 1
+}
+grep -q 'name="tg_rust_enable"' "$WEBUI_SOURCE" || {
+    echo "ERROR: Rust Telegram proxy NVRAM controls are missing from the web UI"
+    exit 1
+}
+grep -q '"tg_rust_enable", "", NULL, EVM_RESTART_ZAPRET' "$HTTPD_VARIABLES" || {
+    echo "ERROR: Rust Telegram proxy NVRAM variable is not registered with Padavan"
+    exit 1
+}
+grep -q 'nvram set tg_rust_enable=0' "$TG_ADAPTER" || {
+    echo "ERROR: Rust Telegram proxy safe default OFF is missing"
+    exit 1
+}
 
 # Regression guard: Telegram DC TCP must never bypass the fail-closed
 # forwarding guards merely because a destination port resembles DNS/DoT.
