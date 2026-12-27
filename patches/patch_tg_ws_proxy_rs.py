@@ -133,4 +133,42 @@ if "fn telegram_tunnel_pins_cfproxy_for_normal_and_media_without_tcp()" not in t
     test_file.write_text(test_text.rstrip() + "\n" + pin_test)
 
 
-print("Applied Padavan external-firewall patch to tg-ws-proxy-rs.")
+# Keep the interactive connectivity check bounded on low-power routers.
+# The continuous health monitor still scans the complete domain set; only the
+# one-shot CLI check samples two fetched domains per Telegram DC.
+replace_once(
+    "src/transparent/health.rs",
+    "    let domain_count = config.cf_domains.len();",
+    """    let domain_count = if check {
+        config.cf_domains.len().min(2)
+    } else {
+        config.cf_domains.len()
+    };""",
+)
+
+replace_once(
+    "src/transparent/health.rs",
+    "    while let Some((dc, probe, elapsed)) = jobs.next().await {",
+    """    while let Some((dc, probe, elapsed)) = jobs.next().await {
+        if check {
+            print!(".");
+            let _ = {
+                use std::io::Write;
+                std::io::stdout().flush()
+            };
+        }""",
+)
+
+replace_once(
+    "src/transparent/health.rs",
+    "pub(crate) async fn check(config: &Config, runtime: &Runtime) -> bool {\n    let survey = measure(config, runtime, Vec::new(), true).await;",
+    """pub(crate) async fn check(config: &Config, runtime: &Runtime) -> bool {
+    println!(
+        "Checking up to {} Cloudflare domains per Telegram DC; one dot marks a completed probe:",
+        config.cf_domains.len().min(2)
+    );
+    let survey = measure(config, runtime, Vec::new(), true).await;
+    println!();""",
+)
+
+print("Applied Padavan external-firewall and bounded-check patches to tg-ws-proxy-rs.")
