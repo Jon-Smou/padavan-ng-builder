@@ -109,6 +109,29 @@ done
 
 sh -n "$TG_ADAPTER"
 
+# Regression guard: Telegram DC TCP must never bypass the fail-closed
+# forwarding guards merely because a destination port resembles DNS/DoT.
+if grep -Eq 'TG_WSPROXY_RS_DROP(_STATIC)? -p tcp --dport (53|853) -j RETURN' "$TG_ADAPTER"; then
+    echo "ERROR: Telegram DC traffic has a DNS/DoT port bypass in fail-closed guards"
+    exit 1
+fi
+grep -q 'TG_WSPROXY_RS_DROP_STATIC -p tcp -d' "$TG_ADAPTER" || {
+    echo "ERROR: IPv4 static Telegram fail-closed guard is missing"
+    exit 1
+}
+grep -q 'TG_WSPROXY_RS_DROP_STATIC -p tcp -d' "$TG_ADAPTER" || {
+    echo "ERROR: expected static Telegram guard rule is missing"
+    exit 1
+}
+grep -q 'TG_WSPROXY_RS_DROP -p tcp -m set --match-set "$SET4" dst -j DROP' "$TG_ADAPTER" || {
+    echo "ERROR: IPv4 Telegram IPSet fail-closed guard is missing"
+    exit 1
+}
+grep -q 'TG_WSPROXY_RS_DROP -p tcp -m set --match-set "$SET6" dst -j DROP' "$TG_ADAPTER" || {
+    echo "ERROR: IPv6 Telegram IPSet fail-closed guard is missing"
+    exit 1
+}
+
 grep -q -- '--outbound-mark "$OUT_MARK"' "$TG_ADAPTER" || {
     echo "ERROR: Rust proxy outbound mark is not configured"
     exit 1
