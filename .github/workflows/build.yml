@@ -10,7 +10,7 @@ on:
   workflow_dispatch:
   push:
     branches:
-      - experiment/archer-c5-v4-tg-rust
+      - experiment/archer-c5-v4-tg-rust-hwnat-notify
 
 jobs:
   build:
