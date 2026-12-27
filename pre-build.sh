@@ -198,14 +198,26 @@ grep -q 'tg_rust_enable' "$NETWORK_SOURCE" || {
     echo "ERROR: hardware NAT is not gated by Rust tunnel state"
     exit 1
 }
-grep -q 'Hardware NAT module remains loaded while Telegram TPROXY is enabled' "$NETWORK_SOURCE" || {
-    echo "ERROR: hardware NAT unload failure is not detected"
+grep -q 'ERROR: Hardware NAT offload bits remain active while Telegram TPROXY is enabled' "$NETWORK_SOURCE" || {
+    echo "ERROR: Padavan does not detect residual HW-NAT offload bits"
     exit 1
 }
-grep -q 'HW-NAT module remains loaded; refusing to start Rust TPROXY' "$TG_ADAPTER" || {
-    echo "ERROR: Rust adapter does not fail closed when HW-NAT remains loaded"
+grep -q 'HW-NAT state unsafe; Telegram remains on direct WAN' "$TG_ADAPTER" || {
+    echo "ERROR: Rust adapter does not fail safe when HW-NAT offload is active"
     exit 1
 }
+grep -q 'notify_rc_and_wait(RCN_RESTART_FIREWALL, 15)' "$SHUTDOWN_SOURCE" || {
+    echo "ERROR: NAT reload command does not wait for the firewall/HW-NAT event"
+    exit 1
+}
+grep -q 'ln -sf rc restart_nat_modules' "$PADAVAN_DIR/trunk/user/rc/Makefile" || {
+    echo "ERROR: restart_nat_modules command symlink is missing"
+    exit 1
+}
+if [[ "$(grep -c '/sbin/restart_nat_modules' "$TG_ADAPTER")" -lt 2 ]]; then
+    echo "ERROR: Rust adapter must reload NAT modules on enable and disable"
+    exit 1
+fi
 grep -q 'tg-ws-proxy-rs.sh stop' "$SHUTDOWN_SOURCE" || {
     echo "ERROR: Rust proxy shutdown hook is missing"
     exit 1
