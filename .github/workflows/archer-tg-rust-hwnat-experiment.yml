@@ -1,0 +1,146 @@
+name: Archer C5 v4 — TG Rust HW-NAT experiment
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: archer-c5-v4-tg-rust-hwnat-experiment
+  cancel-in-progress: false
+
+jobs:
+  build:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 180
+    defaults:
+      run:
+        shell: bash
+    env:
+      PADAVAN_REPO: https://github.com/Jon-Smou/padavan-ng
+      PADAVAN_BRANCH: experiment/archer-c5-v4-tg-rust-hwnat-notify
+      PADAVAN_COMMIT: 1d454b6cf6f2d853f2cf8bc50cd3fdf8cdaadbf7
+      PADAVAN_TOOLCHAIN_URL: https://github.com/nilabsent/padavan-ng-builder/releases/download/release-2026.12.13_17.46.24/toolchain_uClibc-ng-1.0.60.tar.xz
+      BUILDER_EXPERIMENT_BRANCH: experiment/archer-c5-v4-tg-rust-hwnat-notify
+
+    steps:
+      - name: Checkout workflow repository
+        uses: actions/checkout@v7
+
+      - name: Checkout isolated Archer build recipe
+        uses: actions/checkout@v7
+        with:
+          ref: experiment/archer-c5-v4-tg-rust-hwnat-notify
+          path: builder-experiment
+
+      - name: Install build dependencies
+        run: |
+          set -euo pipefail
+          sudo apt-get update
+          sudo apt-get install --no-install-recommends -y \
+            autoconf automake autopoint cmake bison build-essential flex gawk \
+            gettext git gperf libtool libtool-bin pkg-config fakeroot kmod cpio \
+            doxygen texinfo help2man libncurses5-dev zlib1g-dev libsqlite3-dev \
+            gcc-multilib curl dos2unix unzip wget locales xxd libltdl-dev \
+            libgmp3-dev libmpfr-dev libarchive-tools libblkid-dev libssl-dev \
+            qemu-user-static file python3
+          sudo locale-gen --no-purge en_US.UTF-8 ru_RU.UTF-8
+
+      - name: Install Rust nightly
+        uses: dtolnay/rust-toolchain@nightly
+        with:
+          components: rust-src
+
+      - name: Download pinned Padavan source and toolchain
+        run: |
+          set -euo pipefail
+          git config --global --add safe.directory '*'
+          git clone --depth=1 -b "$PADAVAN_BRANCH" "$PADAVAN_REPO" padavan-ng
+          git -C padavan-ng fetch --depth=1 origin "$PADAVAN_COMMIT"
+          git -C padavan-ng checkout --detach "$PADAVAN_COMMIT"
+          test "$(git -C padavan-ng rev-parse HEAD)" = "$PADAVAN_COMMIT"
+
+          case "$PADAVAN_TOOLCHAIN_URL" in
+            *.tar.xz|*.txz)
+              wget -qO- "$PADAVAN_TOOLCHAIN_URL" | tar -C padavan-ng --xz -xf -
+              ;;
+            *.tar.zst|*.tzst)
+              wget -qO- "$PADAVAN_TOOLCHAIN_URL" | tar -C padavan-ng --zstd -xf -
+              ;;
+            *)
+              echo "Unsupported Padavan toolchain archive"
+              exit 1
+              ;;
+          esac
+
+      - name: Validate and build pinned Rust proxy
+        working-directory: builder-experiment
+        env:
+          PADAVAN_DIR: ${{ github.workspace }}/padavan-ng
+        run: |
+          set -euo pipefail
+          bash -n ./pre-build.sh
+          bash ./pre-build.sh
+          test -s "$PADAVAN_DIR/trunk/user/tg-ws-proxy-rs/tg-ws-proxy-rs"
+          test -s "$PADAVAN_DIR/trunk/user/tg-ws-proxy-rs/buildinfo"
+
+      - name: Build Padavan toolchain if needed
+        if: ${{ hashFiles('padavan-ng/toolchain/out/mipsel-linux-uclibc/sysroot/lib/libuClibc-*.so') == '' }}
+        run: |
+          set -euo pipefail
+          cd padavan-ng/toolchain
+          ./clean_sources.sh
+          ./build_toolchain.sh
+
+      - name: Build only Archer C5 v4
+        run: |
+          set -euo pipefail
+          cfg="$GITHUB_WORKSPACE/builder-experiment/configs.build/tl-c5-v4.config"
+          test -s "$cfg"
+          cp -f "$cfg" padavan-ng/trunk/.config
+          sed -i 's|\r$||g' padavan-ng/trunk/.config
+          . <(grep -E '^CONFIG_(VENDOR|FIRMWARE_PRODUCT_ID)=' padavan-ng/trunk/.config)
+
+          cd padavan-ng/trunk
+          TEMP_LOG="$(mktemp)"
+          ./clear_tree.sh >/dev/null 2>&1
+          libc_dir="$(make -sC libc print-SRC_NAME)"
+          if [[ -d "libc/$libc_dir" ]]; then
+            rm -rf "libc/$libc_dir"
+          fi
+          if ! ./build_firmware.sh > "$TEMP_LOG" 2>&1; then
+            tail -n 589 "$TEMP_LOG"
+            rm -f "$TEMP_LOG"
+            exit 1
+          fi
+          tail -n 589 "$TEMP_LOG"
+          rm -f "$TEMP_LOG"
+
+          FW_FILE_NAME="$(find images -type f -regextype posix-extended -iregex '.*\.(trx|bin)$' -printf '%T@\t%f\n' | sort -n | tail -1 | cut -f2)"
+          [[ -n "$FW_FILE_NAME" ]] || { echo "Firmware image not found"; exit 1; }
+
+          partitions="configs/boards/$CONFIG_VENDOR/$CONFIG_FIRMWARE_PRODUCT_ID/partitions.config"
+          max_fw_size="$(gawk '/Firmware/ { getline; getline; sub(",", ""); print strtonum($2); }' "$partitions")"
+          fw_size="$(stat -c %s "images/$FW_FILE_NAME")"
+          (( fw_size <= max_fw_size )) || {
+            echo "Firmware exceeds target flash partition: $fw_size > $max_fw_size"
+            exit 1
+          }
+
+          mkdir -p "$GITHUB_WORKSPACE/dist"
+          cp -f "images/$FW_FILE_NAME" "$GITHUB_WORKSPACE/dist/padavan-TL_C5-V4.${FW_FILE_NAME##*.}"
+          cp -f "$cfg" "$GITHUB_WORKSPACE/dist/"
+          cp -f "$GITHUB_WORKSPACE/padavan-ng/trunk/user/tg-ws-proxy-rs/buildinfo" "$GITHUB_WORKSPACE/dist/TG-RUST-BUILDINFO"
+          printf 'PADAVAN_SOURCE_COMMIT=%s\nBUILDER_EXPERIMENT_BRANCH=%s\n' \
+            "$PADAVAN_COMMIT" "$BUILDER_EXPERIMENT_BRANCH" > "$GITHUB_WORKSPACE/dist/BUILDINFO"
+          (cd "$GITHUB_WORKSPACE/dist" && sha256sum padavan-TL_C5-V4.* > SHA256SUMS)
+
+      - name: Upload experimental firmware artifact only
+        uses: actions/upload-artifact@v7
+        with:
+          name: Archer-C5-v4-TG-Rust-HWNAT-experiment
+          path: dist/*
+          if-no-files-found: error
+          retention-days: 7
