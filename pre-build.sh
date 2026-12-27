@@ -119,8 +119,8 @@ grep -q 'TG_WSPROXY_RS_DROP_STATIC -p tcp -d' "$TG_ADAPTER" || {
     echo "ERROR: IPv4 static Telegram fail-closed guard is missing"
     exit 1
 }
-grep -q 'TG_WSPROXY_RS_DROP_STATIC -p tcp -d' "$TG_ADAPTER" || {
-    echo "ERROR: expected static Telegram guard rule is missing"
+grep -q 'ip6tables -C TG_WSPROXY_RS_DROP_STATIC -p tcp -d' "$TG_ADAPTER" || {
+    echo "ERROR: IPv6 static Telegram fail-closed guard is missing"
     exit 1
 }
 grep -q 'TG_WSPROXY_RS_DROP -p tcp -m set --match-set "$SET4" dst -j DROP' "$TG_ADAPTER" || {
