@@ -1,4 +1,4 @@
 PADAVAN_REPO=https://github.com/Jon-Smou/padavan-ng
 PADAVAN_BRANCH=experiment/archer-c5-v4-tg-rust-hwnat-notify
-PADAVAN_COMMIT=1d454b6cf6f2d853f2cf8bc50cd3fdf8cdaadbf7
+PADAVAN_COMMIT=0b25155be0f4536b882a77c00b14cfffb42a43ef
 PADAVAN_TOOLCHAIN_URL=https://github.com/nilabsent/padavan-ng-builder/releases/download/release-2026.12.13_17.46.24/toolchain_uClibc-ng-1.0.60.tar.xz
