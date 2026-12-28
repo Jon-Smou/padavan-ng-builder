@@ -11,6 +11,7 @@ on:
   push:
     branches:
       - experiment/archer-c5-v4-tg-rust-hwnat-notify
+      - experiment/archer-c5-v4-tg-rust-cf-plaintext-toggle
 
 jobs:
   build:
