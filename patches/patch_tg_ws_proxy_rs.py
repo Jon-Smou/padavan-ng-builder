@@ -102,35 +102,40 @@ fn transparent_external_firewall_is_opt_in() {
 if "fn transparent_external_firewall_is_opt_in()" not in test_text:
     test_file.write_text(test_text.rstrip() + "\n" + test)
 
-pin_test = """
+fallback_test = """
 #[test]
-fn telegram_tunnel_pins_cfproxy_for_normal_and_media_without_tcp() {
+fn telegram_tunnel_keeps_cf_ws_and_tcp_fallbacks_available() {
     let cfg = Config::try_parse_from([
         "tg-ws-proxy",
         "--transparent",
         "--port",
         "15000",
         "--default-domains",
-        "--pinned-upstream",
-        "cfproxy",
-        "--pinned-media-upstream",
-        "cfproxy",
+        "--dc-ip",
+        "2:149.154.167.220",
+        "--dc-ip",
+        "4:149.154.167.220",
         "--outbound-mark",
         "0x02000000",
         "--no-outbound-proxy",
     ])
     .unwrap();
 
-    let expected = [UpstreamTier::Cfproxy];
+    let expected = [
+        UpstreamTier::Cfproxy,
+        UpstreamTier::Ws,
+        UpstreamTier::Tcp,
+    ];
     assert_eq!(cfg.forced_upstreams(false), Some(expected.as_slice()));
     assert_eq!(cfg.forced_upstreams(true), Some(expected.as_slice()));
-    assert!(!cfg.forced_upstreams(false).unwrap().contains(&UpstreamTier::Tcp));
-    assert!(!cfg.forced_upstreams(true).unwrap().contains(&UpstreamTier::Tcp));
+    assert_eq!(cfg.dc_ip.get(&2).map(String::as_str), Some("149.154.167.220"));
+    assert_eq!(cfg.dc_ip.get(&4).map(String::as_str), Some("149.154.167.220"));
 }
 """
 test_text = test_file.read_text()
-if "fn telegram_tunnel_pins_cfproxy_for_normal_and_media_without_tcp()" not in test_text:
-    test_file.write_text(test_text.rstrip() + "\n" + pin_test)
+if "fn telegram_tunnel_keeps_cf_ws_and_tcp_fallbacks_available()" not in test_text:
+    test_file.write_text(test_text.rstrip() + "\n" + fallback_test)
+
 
 
 # Keep the interactive connectivity check bounded on low-power routers.
