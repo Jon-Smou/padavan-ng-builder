@@ -122,6 +122,30 @@ grep -q 'name="tg_rust_enable"' "$WEBUI_SOURCE" || {
     echo "ERROR: Rust Telegram proxy NVRAM controls are missing from its standalone page"
     exit 1
 }
+grep -q "init_itoggle('tg_rust_cf_disable_tls')" "$WEBUI_SOURCE" || {
+    echo "ERROR: Cloudflare plaintext mode toggle is missing from the Telegram proxy page"
+    exit 1
+}
+grep -q 'name="tg_rust_cf_disable_tls"' "$WEBUI_SOURCE" || {
+    echo "ERROR: Cloudflare plaintext mode NVRAM control is missing"
+    exit 1
+}
+grep -q 'tg_rust_cf_disable_tls' "$HTTPD_VARIABLES" || {
+    echo "ERROR: Cloudflare plaintext mode NVRAM variable is not registered"
+    exit 1
+}
+grep -q 'nvram set tg_rust_cf_disable_tls=0' "$TG_ADAPTER" || {
+    echo "ERROR: TLS-safe default for Cloudflare WebSocket mode is missing"
+    exit 1
+}
+grep -q -- '--cf-disable-tls' "$TG_ADAPTER" || {
+    echo "ERROR: adapter does not pass the explicit plaintext WebSocket flag"
+    exit 1
+}
+grep -q 'CF_TLS_STATE' "$TG_ADAPTER" || {
+    echo "ERROR: adapter does not track the active Cloudflare TLS mode for restart"
+    exit 1
+}
 if grep -q "init_itoggle('tg_rust_enable')" "$ZAPRET_WEBUI_SOURCE" || grep -q 'name="tg_rust_enable"' "$ZAPRET_WEBUI_SOURCE"; then
     echo "ERROR: Rust Telegram proxy toggle must not remain embedded in the NFQWS2 page"
     exit 1
