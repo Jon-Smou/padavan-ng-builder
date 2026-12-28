@@ -121,15 +121,12 @@ fn telegram_tunnel_keeps_cf_ws_and_tcp_fallbacks_available() {
     ])
     .unwrap();
 
-    let expected = [
-        UpstreamTier::Cfproxy,
-        UpstreamTier::Ws,
-        UpstreamTier::Tcp,
-    ];
-    assert_eq!(cfg.forced_upstreams(false), Some(expected.as_slice()));
-    assert_eq!(cfg.forced_upstreams(true), Some(expected.as_slice()));
-    assert_eq!(cfg.dc_ip.get(&2).map(String::as_str), Some("149.154.167.220"));
-    assert_eq!(cfg.dc_ip.get(&4).map(String::as_str), Some("149.154.167.220"));
+    // Leave the tier list unpinned so upstream's full default fallback
+    // ladder remains available; explicit DC targets make WS/TCP viable.
+    assert!(cfg.forced_upstreams(false).is_none());
+    assert!(cfg.forced_upstreams(true).is_none());
+    assert!(cfg.dc_ip.iter().any(|(dc, ip)| *dc == 2 && ip == "149.154.167.220"));
+    assert!(cfg.dc_ip.iter().any(|(dc, ip)| *dc == 4 && ip == "149.154.167.220"));
 }
 """
 test_text = test_file.read_text()
