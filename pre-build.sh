@@ -122,28 +122,16 @@ grep -q 'name="tg_rust_enable"' "$WEBUI_SOURCE" || {
     echo "ERROR: Rust Telegram proxy NVRAM controls are missing from its standalone page"
     exit 1
 }
-grep -q "init_itoggle('tg_rust_cf_disable_tls')" "$WEBUI_SOURCE" || {
-    echo "ERROR: Cloudflare plaintext mode toggle is missing from the Telegram proxy page"
+if grep -q 'tg_rust_cf_disable_tls\|tg_rust_fail_closed' "$WEBUI_SOURCE"; then
+    echo "ERROR: extra proxy toggles must be removed from the simplified Telegram proxy page"
     exit 1
-}
-grep -q 'name="tg_rust_cf_disable_tls"' "$WEBUI_SOURCE" || {
-    echo "ERROR: Cloudflare plaintext mode NVRAM control is missing"
+fi
+if grep -q 'command -v' "$TG_ADAPTER"; then
+    echo "ERROR: adapter must not use BusyBox-incompatible command -v"
     exit 1
-}
-grep -q 'tg_rust_cf_disable_tls' "$HTTPD_VARIABLES" || {
-    echo "ERROR: Cloudflare plaintext mode NVRAM variable is not registered"
-    exit 1
-}
-grep -q 'nvram set tg_rust_cf_disable_tls=0' "$TG_ADAPTER" || {
-    echo "ERROR: TLS-safe default for Cloudflare WebSocket mode is missing"
-    exit 1
-}
+fi
 grep -q -- '--cf-disable-tls' "$TG_ADAPTER" || {
-    echo "ERROR: adapter does not pass the explicit plaintext WebSocket flag"
-    exit 1
-}
-grep -q 'CF_TLS_STATE' "$TG_ADAPTER" || {
-    echo "ERROR: adapter does not track the active Cloudflare TLS mode for restart"
+    echo "ERROR: adapter does not pass the working plaintext WebSocket flag"
     exit 1
 }
 if grep -q "init_itoggle('tg_rust_enable')" "$ZAPRET_WEBUI_SOURCE" || grep -q 'name="tg_rust_enable"' "$ZAPRET_WEBUI_SOURCE"; then

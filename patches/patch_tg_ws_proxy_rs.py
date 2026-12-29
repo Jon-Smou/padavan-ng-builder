@@ -174,3 +174,112 @@ replace_once(
 )
 
 print("Applied Padavan external-firewall and bounded-check patches to tg-ws-proxy-rs.")
+
+replace_once(
+    "src/inbound/transparent.rs",
+    """use std::io;
+use std::net::SocketAddr;""",
+    """use std::io;
+use std::net::{IpAddr, SocketAddr};""",
+)
+
+replace_once(
+    "src/inbound/transparent.rs",
+    """        let destination = stream.local_addr().map_err(|_| Reject::Close)?;
+        let ip = destination.ip();
+        let dc_idx = destination_dc(ip, config);
+        if dc_idx.is_none() && !is_telegram(ip) {
+            debug!(%peer, %destination, "transparent listener requires a Telegram original destination");
+            return Err(Reject::Close);
+        }
+
+        let mut header = TransportHeader::new();
+        let transport = read_transport(&mut stream, &mut header, true).await.ok();
+        let dc_idx = dc_idx.or_else(|| transport.as_ref().and_then(|transport| transport.named_dc));""",
+    """        let destination = stream.local_addr().map_err(|_| Reject::Close)?;
+        let ip = destination.ip();
+        let mapped_dc = destination_dc(ip, config);
+        if mapped_dc.is_none() && !is_telegram(ip) {
+            debug!(%peer, %destination, "transparent listener requires a Telegram original destination");
+            return Err(Reject::Close);
+        }
+
+        let mut header = TransportHeader::new();
+        let transport = read_transport(&mut stream, &mut header, true).await.ok();
+        let header_dc = transport.as_ref().and_then(|transport| transport.named_dc);
+        let dc_idx = resolve_transparent_dc(ip, header_dc, config);
+        if let (Some(chosen), Some(mapped)) = (dc_idx, mapped_dc) {
+            if chosen != mapped {
+                debug!(
+                    %peer,
+                    %destination,
+                    chosen_dc = chosen,
+                    mapped_dc = mapped,
+                    "using MTProto handshake DC over static DC_IPS map"
+                );
+            }
+        }""",
+)
+
+transparent_file = root / "src/inbound/transparent.rs"
+transparent_text = transparent_file.read_text()
+resolver_snippet = """
+/// Resolve the target DC for a transparently intercepted connection.
+///
+/// Precedence:
+/// 1. Explicit `--socks-dc` CLI override for this IP.
+/// 2. Production DC named inside the client's obfuscated MTProto handshake.
+/// 3. Built-in static `DC_IPS` table (fallback for plain transports or clients
+///    that leave the DC field random).
+fn resolve_transparent_dc(ip: IpAddr, header_dc: Option<i16>, config: &Config) -> Option<i16> {
+    let explicit_dc = config
+        .socks_dc
+        .iter()
+        .rev()
+        .find(|m| m.ip == ip)
+        .map(|m| m.dc);
+    explicit_dc.or(header_dc).or_else(|| destination_dc(ip, config))
+}
+
+#[cfg(test)]
+mod tests {
+    use std::net::{IpAddr, Ipv4Addr};
+
+    use clap::Parser;
+
+    use super::resolve_transparent_dc;
+    use crate::config::Config;
+
+    #[test]
+    fn prefers_handshake_dc_over_stale_static_ip_map() {
+        let cfg = Config::try_parse_from(["tg-ws-proxy"]).unwrap();
+        // 149.154.166.121 is mapped to -4 in static DC_IPS, but iOS sends DC 2.
+        let ip = IpAddr::V4(Ipv4Addr::new(149, 154, 166, 121));
+        assert_eq!(resolve_transparent_dc(ip, Some(2), &cfg), Some(2));
+        // Without a handshake DC (plain transport / random bytes), fall back to DC_IPS.
+        assert_eq!(resolve_transparent_dc(ip, None, &cfg), Some(-4));
+    }
+
+    #[test]
+    fn explicit_socks_dc_override_beats_handshake_dc() {
+        let cfg = Config::try_parse_from([
+            "tg-ws-proxy",
+            "--socks-dc",
+            "4:149.154.166.121",
+        ])
+        .unwrap();
+        let ip = IpAddr::V4(Ipv4Addr::new(149, 154, 166, 121));
+        assert_eq!(resolve_transparent_dc(ip, Some(2), &cfg), Some(4));
+    }
+
+    #[test]
+    fn unknown_telegram_ip_uses_handshake_dc() {
+        let cfg = Config::try_parse_from(["tg-ws-proxy"]).unwrap();
+        let ip = IpAddr::V4(Ipv4Addr::new(149, 154, 167, 250));
+        assert_eq!(resolve_transparent_dc(ip, Some(2), &cfg), Some(2));
+        assert_eq!(resolve_transparent_dc(ip, None, &cfg), None);
+    }
+}
+"""
+if "fn resolve_transparent_dc(" not in transparent_text:
+    transparent_file.write_text(transparent_text.rstrip() + "\n" + resolver_snippet)
