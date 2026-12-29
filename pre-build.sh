@@ -264,8 +264,36 @@ if [[ ! -f "$ZAPRET2_DIR/Makefile" ]]; then
     exit 1
 fi
 
-if ! grep -q '^SRC_VER = 1.0.9$' "$ZAPRET2_DIR/Makefile"; then
-    echo "ERROR: expected Padavan zapret2 v1.0.9 source recipe."
+if [[ -f upstream.lock ]]; then
+    LOCK_ZAPRET2_VERSION="$(awk -F= '/^ZAPRET2_VERSION=/{print $2}' upstream.lock)"
+    LOCK_NFQWS2_VERSION="$(awk -F= '/^NFQWS2_VERSION=/{print $2}' upstream.lock)"
+    LOCK_NFQWS2_REF="$(awk -F= '/^NFQWS2_REF=/{print $2}' upstream.lock)"
+fi
+ZAPRET2_VERSION="${ZAPRET2_VERSION:-${LOCK_ZAPRET2_VERSION:-1.0.9}}"
+NFQWS2_VERSION="${NFQWS2_VERSION:-${LOCK_NFQWS2_VERSION:-1.6.2}}"
+NFQWS2_REF="${NFQWS2_REF:-${LOCK_NFQWS2_REF:-65bf522639ab2bf7e295cdbac47b59177ba92805}}"
+
+[[ "$ZAPRET2_VERSION" =~ ^[0-9]+([.][0-9]+)*$ ]] || {
+    echo "ERROR: invalid zapret2 version: $ZAPRET2_VERSION"
+    exit 1
+}
+[[ "$NFQWS2_VERSION" =~ ^[0-9]+([.][0-9]+)*$ ]] || {
+    echo "ERROR: invalid nfqws2 version: $NFQWS2_VERSION"
+    exit 1
+}
+[[ "$NFQWS2_REF" =~ ^[0-9a-f]{40}$ ]] || {
+    echo "ERROR: NFQWS2_REF must be an immutable 40-character commit SHA: $NFQWS2_REF"
+    exit 1
+}
+
+sed -i "s/^SRC_VER = .*/SRC_VER = $ZAPRET2_VERSION/" "$ZAPRET2_DIR/Makefile"
+sed -i 's/ --no-check-certificate//g' "$ZAPRET2_DIR/Makefile"
+if grep -q -- '--no-check-certificate' "$ZAPRET2_DIR/Makefile"; then
+    echo "ERROR: insecure TLS verification bypass remains in zapret2 Makefile"
+    exit 1
+fi
+if ! grep -q "^SRC_VER = $ZAPRET2_VERSION$" "$ZAPRET2_DIR/Makefile"; then
+    echo "ERROR: could not pin Padavan zapret2 to v$ZAPRET2_VERSION"
     exit 1
 fi
 
@@ -276,40 +304,26 @@ fi
 
 install -m 0644 "$NFQWS2_PATCH" "$ZAPRET2_DIR/patches/001-tls-reasm-fastpath.patch"
 
-# Runtime blobs referenced by the nfqws2-keenetic TCP/QUIC profile.
-# Pin the upstream source revision for reproducible firmware builds.
-BLOB_REV="65bf522639ab2bf7e295cdbac47b59177ba92805"
+# Sync default strategy parameters (strategy9) and all referenced runtime blobs
+# from nfqws/nfqws2-keenetic at the pinned immutable commit NFQWS2_REF.
+STRATEGY_SYNC="patches/sync_nfqws2_strategy.py"
+if [[ ! -s "$STRATEGY_SYNC" ]]; then
+    echo "ERROR: NFQWS2 strategy sync script missing: $STRATEGY_SYNC"
+    exit 1
+fi
+python3 -m py_compile "$STRATEGY_SYNC"
+
+NFQWS2_CONF_TMP="$(mktemp)"
+NFQWS2_CONF_URL="https://raw.githubusercontent.com/nfqws/nfqws2-keenetic/$NFQWS2_REF/etc/nfqws2/nfqws2.conf"
+if ! curl --fail --silent --show-error --location --retry 5 --retry-all-errors --retry-delay 3     --connect-timeout 15 --max-time 120 -o "$NFQWS2_CONF_TMP" "$NFQWS2_CONF_URL"; then
+    echo "ERROR: failed to download nfqws2.conf from $NFQWS2_CONF_URL"
+    exit 1
+fi
 BLOB_DIR="$PADAVAN_DIR/trunk/user/zapret/config/strategy2/blobs"
-mkdir -p "$BLOB_DIR"
-
-while IFS=: read -r blob expected_size; do
-    blob_path="$BLOB_DIR/$blob"
-    tmp_path="$blob_path.tmp"
-    url="https://raw.githubusercontent.com/nfqws/nfqws2-keenetic/$BLOB_REV/etc/nfqws2/blobs/$blob"
-
-    if [[ -s "$blob_path" ]] && [[ "$(stat -c %s "$blob_path")" == "$expected_size" ]]; then
-        continue
-    fi
-
-    rm -f "$tmp_path"
-    if ! curl --fail --location --retry 5 --retry-all-errors --retry-delay 3 \
-        --connect-timeout 15 --max-time 120 -o "$tmp_path" "$url"; then
-        echo "ERROR: failed to download NFQWS2 blob $blob from $url"
-        exit 1
-    fi
-    actual_size="$(stat -c %s "$tmp_path")"
-    if [[ "$actual_size" != "$expected_size" ]]; then
-        echo "ERROR: invalid NFQWS2 blob $blob (expected $expected_size bytes, got $actual_size)"
-        exit 1
-    fi
-    mv "$tmp_path" "$blob_path"
-done <<'BLOBS'
-quic_initial.bin:1200
-tls_clienthello.bin:681
-tls_clienthello2.bin:661
-stun2.bin:120
-zero64.bin:64
-BLOBS
+STRATEGY9_PATH="$PADAVAN_DIR/trunk/user/zapret/config/strategy2/strategy9"
+python3 "$STRATEGY_SYNC"     --conf "$NFQWS2_CONF_TMP"     --nfqws2-ref "$NFQWS2_REF"     --nfqws2-version "$NFQWS2_VERSION"     --strategy-out "$STRATEGY9_PATH"     --blobs-dir "$BLOB_DIR"
+rm -f "$NFQWS2_CONF_TMP"
+echo "Synced zapret2 v$ZAPRET2_VERSION and nfqws2-keenetic v$NFQWS2_VERSION ($NFQWS2_REF) strategy + blobs."
 
 # Build a Padavan-compatible Rust daemon from an immutable upstream revision.
 # The upstream nftables backend is bypassed by a small, tested source patch;

@@ -1,21 +1,32 @@
 name: Build firmware
-# Russia-specific Archer C5 v4 build branch
-run-name: "Build firmware #${{ github.run_number }}"
+# Golden Archer C5 v4 auto-update build branch (base #145)
+run-name: "Golden Archer C5 v4 #${{ github.run_number }}"
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: false
 
 on:
   workflow_dispatch:
-  push:
-    branches:
-      - experiment/archer-c5-v4-tg-rust-hwnat-notify
-      - experiment/archer-c5-v4-tg-rust-cf-plaintext-toggle
+    inputs:
+      zapret2_version:
+        description: zapret2 version without v (defaults to upstream.lock)
+        required: false
+        default: ""
+      nfqws2_version:
+        description: NFQWS2-Keenetic version without v (defaults to upstream.lock)
+        required: false
+        default: ""
+      nfqws2_ref:
+        description: Immutable NFQWS2-Keenetic commit SHA (defaults to upstream.lock)
+        required: false
+        default: ""
+
+permissions:
+  contents: write
 
 jobs:
   build:
-    if: ${{ github.event_name == 'workflow_dispatch' || github.event_name == 'push' }}
     runs-on: ubuntu-24.04
 
     defaults:
@@ -48,6 +59,36 @@ jobs:
       run: |
         sed -i 's|\r$||g' variables
         grep -hE '^\s*PADAVAN_[A-Z0-9_]+=' variables >> "$GITHUB_ENV"
+
+    - name: Resolve component versions
+      run: |
+        set -euo pipefail
+        LOCK_ZAPRET2_VERSION="1.0.9"
+        LOCK_NFQWS2_VERSION="1.6.2"
+        LOCK_NFQWS2_REF="65bf522639ab2bf7e295cdbac47b59177ba92805"
+        if [[ -f upstream.lock ]]; then
+          # shellcheck disable=SC1091
+          source upstream.lock
+          LOCK_ZAPRET2_VERSION="${ZAPRET2_VERSION:-$LOCK_ZAPRET2_VERSION}"
+          LOCK_NFQWS2_VERSION="${NFQWS2_VERSION:-$LOCK_NFQWS2_VERSION}"
+          LOCK_NFQWS2_REF="${NFQWS2_REF:-$LOCK_NFQWS2_REF}"
+        fi
+        ZAPRET2_VERSION="${{ inputs.zapret2_version }}"
+        NFQWS2_VERSION="${{ inputs.nfqws2_version }}"
+        NFQWS2_REF="${{ inputs.nfqws2_ref }}"
+        : "${ZAPRET2_VERSION:=$LOCK_ZAPRET2_VERSION}"
+        : "${NFQWS2_VERSION:=$LOCK_NFQWS2_VERSION}"
+        : "${NFQWS2_REF:=$LOCK_NFQWS2_REF}"
+        [[ "$NFQWS2_REF" =~ ^[0-9a-f]{40}$ ]] || { echo "ERROR: invalid NFQWS2_REF: $NFQWS2_REF"; exit 1; }
+        for v in "$ZAPRET2_VERSION" "$NFQWS2_VERSION"; do
+          [[ "$v" =~ ^[0-9]+([.][0-9]+)*$ ]] || { echo "ERROR: invalid version: $v"; exit 1; }
+        done
+        {
+          echo "ZAPRET2_VERSION=$ZAPRET2_VERSION"
+          echo "NFQWS2_VERSION=$NFQWS2_VERSION"
+          echo "NFQWS2_REF=$NFQWS2_REF"
+        } >> "$GITHUB_ENV"
+        echo "Building with ZAPRET2_VERSION=$ZAPRET2_VERSION NFQWS2_VERSION=$NFQWS2_VERSION NFQWS2_REF=$NFQWS2_REF"
 
     - name: Download sources and toolchain
       run: |
@@ -183,8 +224,13 @@ jobs:
           echo "source_branch=${PADAVAN_BRANCH}"
           echo "source_commit=$(git -C padavan-ng rev-parse HEAD)"
           echo "pinned_source_commit=${PADAVAN_COMMIT}"
+          echo "zapret2_version=${ZAPRET2_VERSION}"
+          echo "nfqws2_version=${NFQWS2_VERSION}"
+          echo "nfqws2_ref=${NFQWS2_REF}"
           echo "partition_bytes=${expected_max_fw_size}"
         } > "$manifest"
+        rm -rf dist
+        mkdir -p dist
         while IFS= read -r img; do
           size=$(stat -c %s "$img")
           if ((size > expected_max_fw_size)); then
@@ -197,8 +243,11 @@ jobs:
             echo "free_bytes=$((expected_max_fw_size - size))"
             echo "image_sha256=$(sha256sum "$img" | awk '{print $1}')"
           } >> "$manifest"
+          cp -f "$img" "dist/$(basename "$img")"
         done <<< "$images"
         (cd release && find . -type f -regextype posix-extended -iregex '.*\.(trx|bin)$' -printf '%P\n' | sort | xargs -d '\n' sha256sum > SHA256SUMS)
+        (cd dist && find . -maxdepth 1 -type f -regextype posix-extended -iregex '.*\.(trx|bin)$' -printf '%f\n' | sort | xargs -d '\n' sha256sum > SHA256SUMS)
+        cp -f "$manifest" dist/build-manifest.txt
         # Also place checksums and the manifest next to each image.
         while IFS= read -r img; do
           dir=$(dirname "$img")
@@ -206,7 +255,17 @@ jobs:
           cp -f "$manifest" "$dir/build-manifest.txt"
         done <<< "$images"
         cat "$manifest"
-        cat release/SHA256SUMS
+        cat dist/SHA256SUMS
+
+    - name: Publish golden firmware release
+      uses: softprops/action-gh-release@v3
+      with:
+        tag_name: golden-zapret${{ env.ZAPRET2_VERSION }}-nfqws2-${{ env.NFQWS2_VERSION }}
+        name: Archer C5 v4 Golden firmware — zapret2 ${{ env.ZAPRET2_VERSION }} + NFQWS2 ${{ env.NFQWS2_VERSION }}
+        target_commitish: ${{ github.sha }}
+        files: dist/*
+        overwrite_files: true
+        fail_on_unmatched_files: true
 
     - name: Upload artifacts
       uses: actions/upload-artifact@v7
@@ -215,3 +274,23 @@ jobs:
         retention-days: 7
         path: |
           release/*
+
+    - name: Record successfully built upstream versions
+      env:
+        GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      run: |
+        set -euo pipefail
+        git fetch origin automation/archer-c5-v4-golden-autoupdate
+        git checkout -B automation/archer-c5-v4-golden-autoupdate FETCH_HEAD
+        cat > upstream.lock <<EOF
+        ZAPRET2_VERSION=$ZAPRET2_VERSION
+        NFQWS2_VERSION=$NFQWS2_VERSION
+        NFQWS2_REF=$NFQWS2_REF
+        EOF
+        git config user.name "github-actions[bot]"
+        git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+        git add upstream.lock
+        if ! git diff --cached --quiet; then
+          git commit -m "chore: record validated golden zapret2 v$ZAPRET2_VERSION + NFQWS2 v$NFQWS2_VERSION"
+          git push origin HEAD:automation/archer-c5-v4-golden-autoupdate
+        fi
