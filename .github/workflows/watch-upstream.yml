@@ -17,11 +17,17 @@ jobs:
   check-and-dispatch:
     runs-on: ubuntu-latest
     steps:
-      - name: Read validated pins from automation branch
+      - name: Read validated pins from legacy automation branch
         uses: actions/checkout@v7
         with:
           ref: automation/archer-c5-v4-auto-firmware
           path: automation
+
+      - name: Read validated pins from golden automation branch
+        uses: actions/checkout@v7
+        with:
+          ref: automation/archer-c5-v4-golden-autoupdate
+          path: automation-golden
 
       - name: Compare stable upstream releases
         id: versions
@@ -30,10 +36,6 @@ jobs:
         run: |
           set -euo pipefail
           api='https://api.github.com/repos'
-          source automation/upstream.lock
-          OLD_ZAPRET2_VERSION=$ZAPRET2_VERSION
-          OLD_NFQWS2_VERSION=$NFQWS2_VERSION
-          OLD_NFQWS2_REF=$NFQWS2_REF
           release_tag() {
             gh api "$api/$1/releases?per_page=30" --jq '[.[] | select(.draft == false and .prerelease == false) | .tag_name][0]'
           }
@@ -49,19 +51,46 @@ jobs:
           echo "ZAPRET2_VERSION=$NEW_ZAPRET2_VERSION" >> "$GITHUB_OUTPUT"
           echo "NFQWS2_VERSION=$NEW_NFQWS2_VERSION" >> "$GITHUB_OUTPUT"
           echo "NFQWS2_REF=$NEW_NFQWS2_REF" >> "$GITHUB_OUTPUT"
-          changed=false
-          [[ "$NEW_ZAPRET2_VERSION" == "$OLD_ZAPRET2_VERSION" ]] || changed=true
-          [[ "$NEW_NFQWS2_VERSION" == "$OLD_NFQWS2_VERSION" ]] || changed=true
-          [[ "$NEW_NFQWS2_REF" == "$OLD_NFQWS2_REF" ]] || changed=true
-          echo "changed=$changed" >> "$GITHUB_OUTPUT"
 
-      - name: Dispatch validated firmware build
+          check_lock() {
+            local lock_file="$1"
+            local ZAPRET2_VERSION="" NFQWS2_VERSION="" NFQWS2_REF=""
+            # shellcheck disable=SC1090
+            source "$lock_file"
+            if [[ "$NEW_ZAPRET2_VERSION" != "$ZAPRET2_VERSION" ]] || \
+               [[ "$NEW_NFQWS2_VERSION" != "$NFQWS2_VERSION" ]] || \
+               [[ "$NEW_NFQWS2_REF" != "$NFQWS2_REF" ]]; then
+              echo "true"
+            else
+              echo "false"
+            fi
+          }
+
+          legacy_changed=$(check_lock automation/upstream.lock)
+          golden_changed=$(check_lock automation-golden/upstream.lock)
+          echo "changed=$legacy_changed" >> "$GITHUB_OUTPUT"
+          echo "golden_changed=$golden_changed" >> "$GITHUB_OUTPUT"
+          echo "Upstream: zapret2=$NEW_ZAPRET2_VERSION nfqws2=$NEW_NFQWS2_VERSION ($NEW_NFQWS2_REF)"
+          echo "legacy_changed=$legacy_changed golden_changed=$golden_changed"
+
+      - name: Dispatch legacy validated firmware build
         if: steps.versions.outputs.changed == 'true'
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           set -euo pipefail
           gh workflow run archer-c5-build.yml --repo Jon-Smou/padavan-ng-builder --ref automation/archer-c5-v4-auto-firmware \
+            --field zapret2_version='${{ steps.versions.outputs.ZAPRET2_VERSION }}' \
+            --field nfqws2_version='${{ steps.versions.outputs.NFQWS2_VERSION }}' \
+            --field nfqws2_ref='${{ steps.versions.outputs.NFQWS2_REF }}'
+
+      - name: Dispatch golden firmware build
+        if: steps.versions.outputs.golden_changed == 'true'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          gh workflow run build.yml --repo Jon-Smou/padavan-ng-builder --ref automation/archer-c5-v4-golden-autoupdate \
             --field zapret2_version='${{ steps.versions.outputs.ZAPRET2_VERSION }}' \
             --field nfqws2_version='${{ steps.versions.outputs.NFQWS2_VERSION }}' \
             --field nfqws2_ref='${{ steps.versions.outputs.NFQWS2_REF }}'
