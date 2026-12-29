@@ -119,18 +119,35 @@ jobs:
 
             FW_FILE_NAME="$(find padavan-ng/trunk/images -type f -regextype posix-extended -iregex ".*\.(trx|bin)$" \
                             -printf "%T@\t%f\n" | sort -V | tail -1 | cut -f2)"
-            [[ -n $FW_FILE_NAME ]] || { echo "Firmware file not found"; continue; }
+            if [[ -z $FW_FILE_NAME ]]; then
+              echo "ERROR: firmware image (.trx/.bin) not found for $(basename "$cfg")"
+              exit 1
+            fi
 
             partitions="padavan-ng/trunk/configs/boards/$CONFIG_VENDOR/$CONFIG_FIRMWARE_PRODUCT_ID/partitions.config"
-            max_fw_size="$(awk '/Firmware/ { getline; getline; sub(",", ""); print strtonum($2); }' "$partitions")"
+            # Archer C5 v4 firmware partition is 0x780000 = 7,864,320 bytes.
+            expected_max_fw_size=7864320
+            max_fw_size="$(awk '/"Firmware"/ { in_fw=1 } in_fw && /size:/ { gsub(/[^0-9a-fA-FxX]/, "", $2); print $2; exit }' "$partitions")"
+            if [[ "$max_fw_size" =~ ^(0[xX][0-9a-fA-F]+|[0-9]+)$ ]]; then
+              max_fw_size=$((max_fw_size))
+            fi
+            if [[ ! "$max_fw_size" =~ ^[0-9]+$ ]] || ((max_fw_size <= 0)); then
+              echo "ERROR: cannot read firmware partition size from $partitions"
+              exit 1
+            fi
+            if [[ "$CONFIG_FIRMWARE_PRODUCT_ID" == "TL_C5-V4" ]] && ((max_fw_size != expected_max_fw_size)); then
+              echo "ERROR: TL_C5-V4 firmware partition is $max_fw_size bytes, expected $expected_max_fw_size"
+              exit 1
+            fi
             fw_size="$(stat -c %s "padavan-ng/trunk/images/$FW_FILE_NAME")"
 
             if ((fw_size > max_fw_size)); then
               fw_size_fmtd="$(numfmt --grouping "$fw_size") bytes"
               max_fw_size_fmtd="$(numfmt --grouping "$max_fw_size") bytes"
-              echo "Firmware size ($fw_size_fmtd) exceeds max size ($max_fw_size_fmtd) for your target device"
-              continue
+              echo "ERROR: firmware size ($fw_size_fmtd) exceeds max size ($max_fw_size_fmtd) for your target device"
+              exit 1
             fi
+            echo "Firmware $FW_FILE_NAME: $fw_size bytes, partition $max_fw_size bytes, free $((max_fw_size - fw_size)) bytes"
 
             FW_PATH="release/${FW_FILE_NAME%.*}"
             [[ -d "$FW_PATH" ]] && FW_PATH="${FW_PATH}_$(basename "$cfg" .config)"
@@ -142,12 +159,54 @@ jobs:
     - name: Run custom post-build script
       run: '[[ -f post-build.sh ]] && . post-build.sh || :'
 
-    - name: Check if release files exist
+    - name: Check release files and write checksums and manifest
       run: |
+        set -euo pipefail
         if ! ls release/* >/dev/null 2>&1; then
           echo "❌ No files found in release directory"
           exit 1
         fi
+        images=$(find release -type f -regextype posix-extended -iregex '.*\.(trx|bin)$' | sort)
+        if [[ -z "$images" ]]; then
+          echo "ERROR: no firmware image (.trx/.bin) in release directory"
+          exit 1
+        fi
+        expected_max_fw_size=7864320
+        manifest=release/build-manifest.txt
+        {
+          echo "build_run=${GITHUB_RUN_NUMBER}"
+          echo "build_date_utc=$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+          echo "builder_repo=${GITHUB_REPOSITORY}"
+          echo "builder_branch=${GITHUB_REF_NAME}"
+          echo "builder_commit=${GITHUB_SHA}"
+          echo "source_repo=${PADAVAN_REPO}"
+          echo "source_branch=${PADAVAN_BRANCH}"
+          echo "source_commit=$(git -C padavan-ng rev-parse HEAD)"
+          echo "pinned_source_commit=${PADAVAN_COMMIT}"
+          echo "partition_bytes=${expected_max_fw_size}"
+        } > "$manifest"
+        while IFS= read -r img; do
+          size=$(stat -c %s "$img")
+          if ((size > expected_max_fw_size)); then
+            echo "ERROR: $img is $size bytes, exceeds $expected_max_fw_size"
+            exit 1
+          fi
+          {
+            echo "image=$(basename "$img")"
+            echo "image_size_bytes=${size}"
+            echo "free_bytes=$((expected_max_fw_size - size))"
+            echo "image_sha256=$(sha256sum "$img" | awk '{print $1}')"
+          } >> "$manifest"
+        done <<< "$images"
+        (cd release && find . -type f -regextype posix-extended -iregex '.*\.(trx|bin)$' -printf '%P\n' | sort | xargs -d '\n' sha256sum > SHA256SUMS)
+        # Also place checksums and the manifest next to each image.
+        while IFS= read -r img; do
+          dir=$(dirname "$img")
+          (cd "$dir" && sha256sum "$(basename "$img")" > SHA256SUMS)
+          cp -f "$manifest" "$dir/build-manifest.txt"
+        done <<< "$images"
+        cat "$manifest"
+        cat release/SHA256SUMS
 
     - name: Upload artifacts
       uses: actions/upload-artifact@v7
@@ -156,43 +215,3 @@ jobs:
         retention-days: 7
         path: |
           release/*
-
-  prepare-matrix:
-    runs-on: ubuntu-24.04
-    needs: build
-    outputs:
-      files: ${{ steps.collect.outputs.files }}
-    steps:
-      - name: Download releases
-        uses: actions/download-artifact@v8
-        with:
-          name: all_firmware_releases
-          path: release
-
-      - id: collect
-        run: |
-          FILES=$(ls -d release/*/ 2>/dev/null | xargs -n1 basename \
-            | jq -R -cs 'split("\n")[:-1]')
-          echo "files=$FILES" >> $GITHUB_OUTPUT
-
-  upload-artifacts:
-    runs-on: ubuntu-24.04
-    needs: prepare-matrix
-    if: needs.prepare-matrix.outputs.files != '[]'
-    strategy:
-      matrix:
-        file: ${{ fromJson(needs.prepare-matrix.outputs.files) }}
-
-    steps:
-      - name: Download releases
-        uses: actions/download-artifact@v8
-        with:
-          name: all_firmware_releases
-          path: release
-
-      - name: Upload artifact ${{ matrix.file }}
-        uses: actions/upload-artifact@v7
-        with:
-          name: ${{ matrix.file }}
-          path: release/${{ matrix.file }}
-          retention-days: 7
