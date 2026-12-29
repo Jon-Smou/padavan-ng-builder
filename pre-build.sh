@@ -146,8 +146,32 @@ grep -q 'Advanced_Services_TgProxy.asp' "$STATE_WEBUI_SOURCE" || {
     echo "ERROR: Telegram Proxy menu target is missing"
     exit 1
 }
-grep -q '"tg_rust_enable", "", NULL, EVM_RESTART_ZAPRET' "$HTTPD_VARIABLES" || {
-    echo "ERROR: Rust Telegram proxy NVRAM variable is not registered with Padavan"
+DEFAULTS_SOURCE="$PADAVAN_DIR/trunk/user/shared/defaults.c"
+[[ -s "$DEFAULTS_SOURCE" ]] || { echo "ERROR: Padavan defaults table missing: $DEFAULTS_SOURCE"; exit 1; }
+# The proxy toggle must restart the firewall (reload HW-NAT + apply TPROXY),
+# not Zapret: after a factory reset zapret_enable=0 and restart_zapret is a no-op.
+grep -q '"tg_rust_enable", "", NULL, EVM_RESTART_FIREWALL' "$HTTPD_VARIABLES" || {
+    echo "ERROR: Rust Telegram proxy toggle is not registered with EVM_RESTART_FIREWALL"
+    exit 1
+}
+if grep -q '"tg_rust_enable", "", NULL, EVM_RESTART_ZAPRET' "$HTTPD_VARIABLES"; then
+    echo "ERROR: Rust Telegram proxy toggle still depends on the Zapret restart event"
+    exit 1
+fi
+# It must live outside #if defined(APP_ZAPRET) in variables_LANHostConfig[].
+awk '
+    /^	struct variable variables_LANHostConfig\[\]/ { in_lan = 1 }
+    in_lan && /^	struct variable / && !/variables_LANHostConfig\[\]/ { in_lan = 0 }
+    /^#if/ { depth++; if ($0 ~ /APP_ZAPRET/) zap = depth }
+    /^#endif/ { if (zap == depth) zap = 0; depth-- }
+    /"tg_rust_enable"/ { found = 1; if (!in_lan) bad_table = 1; if (zap) bad_guard = 1 }
+    END { exit (found && !bad_table && !bad_guard) ? 0 : 1 }
+' "$HTTPD_VARIABLES" || {
+    echo "ERROR: tg_rust_enable must be in variables_LANHostConfig[] outside APP_ZAPRET"
+    exit 1
+}
+grep -q '{ "tg_rust_enable", "0" },' "$DEFAULTS_SOURCE" || {
+    echo "ERROR: factory defaults do not set tg_rust_enable=0"
     exit 1
 }
 grep -q 'nvram set tg_rust_enable=0' "$TG_ADAPTER" || {
