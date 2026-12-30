@@ -17,12 +17,6 @@ jobs:
   check-and-dispatch:
     runs-on: ubuntu-latest
     steps:
-      - name: Read validated pins from legacy automation branch
-        uses: actions/checkout@v7
-        with:
-          ref: automation/archer-c5-v4-auto-firmware
-          path: automation
-
       - name: Read validated pins from golden automation branch
         uses: actions/checkout@v7
         with:
@@ -72,27 +66,14 @@ jobs:
             fi
           }
 
-          legacy_changed=$(check_lock automation/upstream.lock)
           golden_changed=$(check_lock automation-golden/upstream.lock)
           keenetic_changed=$(check_lock automation-golden-keenetic/upstream.lock)
-          echo "changed=$legacy_changed" >> "$GITHUB_OUTPUT"
           echo "golden_changed=$golden_changed" >> "$GITHUB_OUTPUT"
           echo "keenetic_changed=$keenetic_changed" >> "$GITHUB_OUTPUT"
           echo "Upstream: zapret2=$NEW_ZAPRET2_VERSION nfqws2=$NEW_NFQWS2_VERSION ($NEW_NFQWS2_REF)"
-          echo "legacy_changed=$legacy_changed golden_changed=$golden_changed keenetic_changed=$keenetic_changed"
+          echo "golden_changed=$golden_changed keenetic_changed=$keenetic_changed"
           echo "Golden Archer lock: $(tr '\n' ' ' < automation-golden/upstream.lock)"
           echo "Golden Keenetic lock: $(tr '\n' ' ' < automation-golden-keenetic/upstream.lock)"
-
-      - name: Dispatch legacy validated firmware build
-        if: steps.versions.outputs.changed == 'true'
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: |
-          set -euo pipefail
-          gh workflow run archer-c5-build.yml --repo Jon-Smou/padavan-ng-builder --ref automation/archer-c5-v4-auto-firmware \
-            --field zapret2_version='${{ steps.versions.outputs.ZAPRET2_VERSION }}' \
-            --field nfqws2_version='${{ steps.versions.outputs.NFQWS2_VERSION }}' \
-            --field nfqws2_ref='${{ steps.versions.outputs.NFQWS2_REF }}'
 
       - name: Dispatch golden Archer C5 v4 firmware build
         if: steps.versions.outputs.golden_changed == 'true'
