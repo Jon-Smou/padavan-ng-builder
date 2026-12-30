@@ -1,4 +1,4 @@
 PADAVAN_REPO=https://github.com/Jon-Smou/padavan-ng
-PADAVAN_BRANCH=feature/keenetic-start-jon-smou-logo-fix
-PADAVAN_COMMIT=aed7105bda0cf8f2c0d3b897b931ab1bddf913f6
+PADAVAN_BRANCH=feature/keenetic-start-final
+PADAVAN_COMMIT=7c0d584697827c404e2a7e4dbb2633f1576a5835
 PADAVAN_TOOLCHAIN_URL=https://github.com/nilabsent/padavan-ng-builder/releases/download/release-2026.12.13_17.46.24/toolchain_uClibc-ng-1.0.60.tar.xz
