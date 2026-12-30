@@ -259,6 +259,20 @@ grep -q 'tg-ws-proxy-rs.sh stop' "$SHUTDOWN_SOURCE" || {
     exit 1
 }
 
+# L860-GL (XMM7560) support must be present in the pinned sources.
+for f in "$PADAVAN_DIR/trunk/user/scripts/l860-modem.sh" "$PADAVAN_DIR/trunk/user/scripts/l860-metrics.sh" \
+         "$PADAVAN_DIR/trunk/user/www/n56u_ribbon_fixed/Advanced_Modem_L860.asp" \
+         "$PADAVAN_DIR/trunk/user/comgt-0.32/scripts/devices/L860_at.scr"; do
+    [[ -s "$f" ]] || { echo "ERROR: L860-GL support file missing: $f"; exit 1; }
+done
+grep -q 'L860-GL (XMM7560)' "$PADAVAN_DIR/trunk/user/www/n56u_ribbon_fixed/Advanced_Modem_others.asp" || {
+    echo "ERROR: L860-GL (XMM7560) option missing from USB modem dropdown"
+    exit 1
+}
+for opt in CONFIG_USB_NET_CDC_NCM CONFIG_USB_ACM; do
+    grep -Eq "^${opt}=[ym]$" "$KCFG" || { echo "ERROR: kernel option $opt (required by L860-GL) is not enabled"; exit 1; }
+done
+
 if [[ ! -f "$ZAPRET2_DIR/Makefile" ]]; then
     echo "ERROR: Padavan zapret2 Makefile not found: $ZAPRET2_DIR/Makefile"
     exit 1
