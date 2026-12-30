@@ -2,17 +2,20 @@
 set -euo pipefail
 
 PADAVAN_DIR="${PADAVAN_DIR:-padavan-ng}"
-KCFG="$PADAVAN_DIR/trunk/configs/boards/TPLINK/TL_C5-V4/kernel-3.4.x.config"
+KCFG_LINK="$PADAVAN_DIR/trunk/configs/boards/ZYXEL/KN-4G3/kernel-3.4.x.config"
 ZAPRET2_DIR="$PADAVAN_DIR/trunk/user/zapret/zapret2"
 NFQWS2_PATCH="patches/001-tls-reasm-fastpath.patch"
 PATCH_SCRIPT="patches/patch_tg_ws_proxy_rs.py"
 NETWORK_VERIFY="patches/verify_tg_proxy_networks.py"
-BUILD_CONFIG="configs.build/tl-c5-v4.config"
+BUILD_CONFIG="configs.build/keenetic-4g3.config"
 
-if [[ ! -f "$KCFG" ]]; then
-    echo "ERROR: Archer C5 v4 kernel config not found: $KCFG"
+if [[ ! -f "$KCFG_LINK" ]]; then
+    echo "ERROR: Keenetic 4G III (KN-4G3) kernel config not found: $KCFG_LINK"
     exit 1
 fi
+# Resolve symlink (ZYXEL/KN-4G3/kernel-3.4.x.config -> ../KN-OMNI/kernel-3.4.x.config)
+# so sed -i edits the target without replacing the symlink.
+KCFG="$(readlink -f "$KCFG_LINK")"
 
 if ! grep -q '^CONFIG_NETFILTER_ADVANCED=y$' "$KCFG"; then
     echo "ERROR: NETFILTER_ADVANCED is not enabled; refusing an incomplete netfilter build."
@@ -91,7 +94,7 @@ for option in \
     CONFIG_FIRMWARE_INCLUDE_TG_WS_PROXY_RS=y \
     CONFIG_FIRMWARE_INCLUDE_ZAPRET2=y; do
     grep -q "^$option$" "$BUILD_CONFIG" || {
-        echo "ERROR: required Archer build option missing: $option"
+        echo "ERROR: required KN-4G3 build option missing: $option"
         exit 1
     }
 done
@@ -259,6 +262,25 @@ grep -q 'tg-ws-proxy-rs.sh stop' "$SHUTDOWN_SOURCE" || {
     exit 1
 }
 
+grep -q 'STRATEGY_SELECTOR=' "$ZAPRET_SCRIPT" || {
+    echo "ERROR: Zapret STRATEGY_SELECTOR default profile fix is missing"
+    exit 1
+}
+
+# L860-GL (XMM7560) support must be present in the pinned sources.
+for f in "$PADAVAN_DIR/trunk/user/scripts/l860-modem.sh" "$PADAVAN_DIR/trunk/user/scripts/l860-metrics.sh" \
+         "$PADAVAN_DIR/trunk/user/www/n56u_ribbon_fixed/Advanced_Modem_L860.asp" \
+         "$PADAVAN_DIR/trunk/user/comgt-0.32/scripts/devices/L860_at.scr"; do
+    [[ -s "$f" ]] || { echo "ERROR: L860-GL support file missing: $f"; exit 1; }
+done
+grep -q 'L860-GL (XMM7560)' "$PADAVAN_DIR/trunk/user/www/n56u_ribbon_fixed/Advanced_Modem_others.asp" || {
+    echo "ERROR: L860-GL (XMM7560) option missing from USB modem dropdown"
+    exit 1
+}
+for opt in CONFIG_USB_NET_CDC_NCM CONFIG_USB_ACM; do
+    grep -Eq "^${opt}=[ym]$" "$KCFG" || { echo "ERROR: kernel option $opt (required by L860-GL) is not enabled"; exit 1; }
+done
+
 if [[ ! -f "$ZAPRET2_DIR/Makefile" ]]; then
     echo "ERROR: Padavan zapret2 Makefile not found: $ZAPRET2_DIR/Makefile"
     exit 1
@@ -410,4 +432,4 @@ echo "Rust proxy binary: $binary_size bytes, SHA-256 $binary_sha256"
 printf 'upstream_tag=%s\nupstream_commit=%s\nbinary_sha256=%s\nbinary_size=%s\n' \
     "$TG_TAG" "$TG_COMMIT" "$binary_sha256" "$binary_size" > "$TG_PACKAGE/buildinfo"
 
-echo "Archer C5 v4: NFQUEUE, NFQWS2, TPROXY and pinned MIPS Rust proxy prepared."
+echo "Keenetic 4G III (KN-4G3): NFQUEUE, NFQWS2, TPROXY and pinned MIPS Rust proxy prepared."

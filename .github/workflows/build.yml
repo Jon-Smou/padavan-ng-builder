@@ -1,6 +1,6 @@
 name: Build firmware
-# Golden Archer C5 v4 auto-update build branch (base #145)
-run-name: "Golden Archer C5 v4 #${{ github.run_number }}"
+# Golden Keenetic 4G III rev.A (KN-4G3) L860-GL auto-update build branch (source feature/keenetic-4g3-golden-l860gl)
+run-name: "Golden Keenetic 4G III rev.A L860-GL #${{ github.run_number }}"
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
@@ -166,8 +166,8 @@ jobs:
             fi
 
             partitions="padavan-ng/trunk/configs/boards/$CONFIG_VENDOR/$CONFIG_FIRMWARE_PRODUCT_ID/partitions.config"
-            # Archer C5 v4 firmware partition is 0x780000 = 7,864,320 bytes.
-            expected_max_fw_size=7864320
+            # Keenetic 4G III (KN-4G3) firmware partition is 0x790000 = 7,929,856 bytes.
+            expected_max_fw_size=7929856
             max_fw_size="$(awk '/"Firmware"/ { in_fw=1 } in_fw && /size:/ { gsub(/[^0-9a-fA-FxX]/, "", $2); print $2; exit }' "$partitions")"
             if [[ "$max_fw_size" =~ ^(0[xX][0-9a-fA-F]+|[0-9]+)$ ]]; then
               max_fw_size=$((max_fw_size))
@@ -176,8 +176,8 @@ jobs:
               echo "ERROR: cannot read firmware partition size from $partitions"
               exit 1
             fi
-            if [[ "$CONFIG_FIRMWARE_PRODUCT_ID" == "TL_C5-V4" ]] && ((max_fw_size != expected_max_fw_size)); then
-              echo "ERROR: TL_C5-V4 firmware partition is $max_fw_size bytes, expected $expected_max_fw_size"
+            if [[ "$CONFIG_FIRMWARE_PRODUCT_ID" == "KN-4G3" ]] && ((max_fw_size != expected_max_fw_size)); then
+              echo "ERROR: KN-4G3 firmware partition is $max_fw_size bytes, expected $expected_max_fw_size"
               exit 1
             fi
             fw_size="$(stat -c %s "padavan-ng/trunk/images/$FW_FILE_NAME")"
@@ -212,7 +212,7 @@ jobs:
           echo "ERROR: no firmware image (.trx/.bin) in release directory"
           exit 1
         fi
-        expected_max_fw_size=7864320
+        expected_max_fw_size=7929856
         manifest=release/build-manifest.txt
         {
           echo "build_run=${GITHUB_RUN_NUMBER}"
@@ -243,10 +243,10 @@ jobs:
             echo "free_bytes=$((expected_max_fw_size - size))"
             echo "image_sha256=$(sha256sum "$img" | awk '{print $1}')"
           } >> "$manifest"
-          cp -f "$img" "dist/$(basename "$img")"
+          cp -f "$img" "dist/Keenetic-4G-III-revA.trx"
         done <<< "$images"
         (cd release && find . -type f -regextype posix-extended -iregex '.*\.(trx|bin)$' -printf '%P\n' | sort | xargs -d '\n' sha256sum > SHA256SUMS)
-        (cd dist && find . -maxdepth 1 -type f -regextype posix-extended -iregex '.*\.(trx|bin)$' -printf '%f\n' | sort | xargs -d '\n' sha256sum > SHA256SUMS)
+        (cd dist && sha256sum Keenetic-4G-III-revA.trx > SHA256SUMS)
         cp -f "$manifest" dist/build-manifest.txt
         # Also place checksums and the manifest next to each image.
         while IFS= read -r img; do
@@ -257,15 +257,66 @@ jobs:
         cat "$manifest"
         cat dist/SHA256SUMS
 
-    - name: Publish golden firmware release
-      uses: softprops/action-gh-release@v3
-      with:
-        tag_name: golden-zapret${{ env.ZAPRET2_VERSION }}-nfqws2-${{ env.NFQWS2_VERSION }}
-        name: Archer C5 v4 Golden firmware — zapret2 ${{ env.ZAPRET2_VERSION }} + NFQWS2 ${{ env.NFQWS2_VERSION }}
-        target_commitish: ${{ github.sha }}
-        files: dist/*
-        overwrite_files: true
-        fail_on_unmatched_files: true
+    - name: Publish Keenetic 4G III rev.A firmware release
+      env:
+        GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      run: |
+        set -euo pipefail
+        ASSET="Keenetic-4G-III-revA.trx"
+        test -s "dist/$ASSET"
+        BUILD_DATE="$(TZ=Europe/Moscow date +%Y-%m-%d)"
+        ZAPRET2_VER="$ZAPRET2_VERSION"
+        NFQWS2_VER="$NFQWS2_VERSION"
+        TAG="keenetic-4g3-${BUILD_DATE}-z${ZAPRET2_VER}-n${NFQWS2_VER}"
+        TITLE="Keenetic 4G III rev.A — ${BUILD_DATE} — zapret2 ${ZAPRET2_VER}, nfqws2 ${NFQWS2_VER}, L860-GL, DoH/DoT, TG-Proxy"
+        manifest=release/build-manifest.txt
+        mval() { awk -F= -v k="$1" '$1 == k { sub(/^[^=]*=/, ""); print; exit }' "$manifest"; }
+        ORIG_NAME="$(mval image)"
+        IMG_SIZE="$(mval image_size_bytes)"
+        FREE_BYTES="$(mval free_bytes)"
+        PART_BYTES="$(mval partition_bytes)"
+        IMG_SHA="$(mval image_sha256)"
+        SRC_COMMIT="$(mval source_commit)"
+        DIST_SHA="$(sha256sum "dist/$ASSET" | awk '{print $1}')"
+        [[ "$DIST_SHA" == "$IMG_SHA" ]] || { echo "ERROR: dist/$ASSET sha256 $DIST_SHA differs from built image $IMG_SHA"; exit 1; }
+        fmt() { printf "%d" "$1" | sed -E ':a; s/^([0-9]+)([0-9]{3})/\1 \2/; ta'; }
+        {
+          echo "**${TITLE}**"
+          echo
+          echo "| | |"
+          echo "|---|---|"
+          echo "| Файл прошивки | \`${ASSET}\` |"
+          echo "| Исходное имя файла сборки | \`${ORIG_NAME}\` |"
+          echo "| Размер | $(fmt "$IMG_SIZE") байт (${IMG_SIZE}) |"
+          echo "| Раздел прошивки | $(fmt "$PART_BYTES") байт (${PART_BYTES}) |"
+          echo "| Свободно во флеше | $(fmt "$FREE_BYTES") байт (${FREE_BYTES}) |"
+          echo "| SHA-256 | \`${IMG_SHA}\` |"
+          echo "| Дата сборки (МСК) | ${BUILD_DATE} |"
+          echo
+          echo "**Встроенные опции:** zapret2 ${ZAPRET2_VER}, nfqws2 ${NFQWS2_VER} (стратегии и blob-файлы nfqws2-keenetic), поддержка Fibocom L860-GL (XMM7560), Yandex DNS-over-HTTPS / DNS-over-TLS, Telegram-прокси (tg-ws-proxy-rs)."
+          echo
+          echo "**Версии компонентов**"
+          echo "- Исходники: \`${PADAVAN_REPO}\` ветка \`${PADAVAN_BRANCH}\` @ \`${SRC_COMMIT}\`"
+          echo "- Сборщик: \`${GITHUB_REPOSITORY}\` ветка \`${GITHUB_REF_NAME}\` @ \`${GITHUB_SHA}\`, запуск #${GITHUB_RUN_NUMBER} ([журнал](${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}))"
+          echo "- zapret2: v${ZAPRET2_VER}"
+          echo "- nfqws2-keenetic: v${NFQWS2_VER} @ \`${NFQWS2_REF}\`"
+        } > dist/release-notes.md
+        cat dist/release-notes.md
+
+        if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+          echo "Release $TAG already exists; updating it in place."
+          gh release upload "$TAG" "dist/$ASSET" --repo "$GITHUB_REPOSITORY" --clobber
+          gh release edit "$TAG" --repo "$GITHUB_REPOSITORY" --title "$TITLE" --notes-file dist/release-notes.md
+        else
+          gh release create "$TAG" "dist/$ASSET" --repo "$GITHUB_REPOSITORY" \
+            --target "$GITHUB_SHA" --title "$TITLE" --notes-file dist/release-notes.md
+        fi
+        {
+          echo "### ${TITLE}"
+          echo "- Release: ${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/releases/tag/${TAG}"
+          echo "- Asset: \`${ASSET}\` (original \`${ORIG_NAME}\`), ${IMG_SIZE} bytes, free ${FREE_BYTES} bytes"
+          echo "- SHA-256: \`${IMG_SHA}\`"
+        } >> "$GITHUB_STEP_SUMMARY"
 
     - name: Upload artifacts
       uses: actions/upload-artifact@v7
@@ -280,8 +331,8 @@ jobs:
         GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
       run: |
         set -euo pipefail
-        git fetch origin automation/archer-c5-v4-golden-autoupdate
-        git checkout -B automation/archer-c5-v4-golden-autoupdate FETCH_HEAD
+        git fetch origin automation/keenetic-4g3-golden-autoupdate
+        git checkout -B automation/keenetic-4g3-golden-autoupdate FETCH_HEAD
         cat > upstream.lock <<EOF
         ZAPRET2_VERSION=$ZAPRET2_VERSION
         NFQWS2_VERSION=$NFQWS2_VERSION
@@ -292,5 +343,5 @@ jobs:
         git add upstream.lock
         if ! git diff --cached --quiet; then
           git commit -m "chore: record validated golden zapret2 v$ZAPRET2_VERSION + NFQWS2 v$NFQWS2_VERSION"
-          git push origin HEAD:automation/archer-c5-v4-golden-autoupdate
+          git push origin HEAD:automation/keenetic-4g3-golden-autoupdate
         fi
