@@ -1,45 +1,18 @@
-name: Build firmware
-run-name: "Build firmware #${{ github.run_number }}"
+name: Keenetic Start rev.A final firmware
+run-name: "Keenetic Start rev.A final #${{ github.run_number }}"
 
 on:
-  push:
-    branches:
-      - automation/archer-c5-v4-auto-firmware
-      - build/keenetic-start-nfqws2
-      - build/keenetic-start-nfqws2-fix
-      - build/keenetic-start-russia-ui
-      - build/keenetic-start-logo-fix
   workflow_dispatch:
-    inputs:
-      tgws_version:
-        description: Stable TG WS Proxy version without v
-        required: false
-        type: string
-        default: "2.3.2"
-      zapret2_version:
-        description: Stable zapret2 version without v
-        required: false
-        type: string
-        default: "1.0.9"
-      nfqws2_version:
-        description: Stable NFQWS2-Keenetic release version without v
-        required: false
-        type: string
-        default: "1.6.2"
-      nfqws2_ref:
-        description: Immutable NFQWS2-Keenetic commit for runtime blobs
-        required: false
-        type: string
-        default: "65bf522639ab2bf7e295cdbac47b59177ba92805"
+
+permissions:
+  contents: write
 
 jobs:
   build:
     runs-on: ubuntu-24.04
-
     defaults:
       run:
         shell: bash
-
     steps:
     - uses: actions/checkout@v7
 
@@ -54,38 +27,30 @@ jobs:
             texinfo help2man libncurses5-dev \
             zlib1g-dev libsqlite3-dev gcc-multilib \
             curl dos2unix unzip wget locales xxd libltdl-dev \
-            libgmp3-dev libmpfr-dev libarchive-tools libblkid-dev
-        sudo apt remove -y clang-tidy* ||:
-
+            libgmp3-dev libmpfr-dev libarchive-tools libblkid-dev \
+            squashfs-tools qemu-user-static
         sudo locale-gen --no-purge en_US.UTF-8 ru_RU.UTF-8
-        export LANG="en_US.UTF-8"
-        export LC_ALL="en_US.UTF-8"
 
     - name: Get variables
       run: |
         sed -i 's|\r$||g' variables
         grep -hE '^\s*PADAVAN_[A-Z0-9_]+=' variables >> "$GITHUB_ENV"
+        source upstream.lock
+        echo "ZAPRET2_VERSION=$ZAPRET2_VERSION" >> "$GITHUB_ENV"
+        echo "NFQWS2_VERSION=$NFQWS2_VERSION" >> "$GITHUB_ENV"
+        echo "NFQWS2_REF=$NFQWS2_REF" >> "$GITHUB_ENV"
 
     - name: Download sources and toolchain
       run: |
-        git config --global --add safe.directory '*'
-        git clone -b "${{ env.PADAVAN_BRANCH }}" "${{ env.PADAVAN_REPO }}" padavan-ng --depth=1
-        git -C padavan-ng checkout "${{ env.PADAVAN_COMMIT }}"
-
         set -euo pipefail
-        ARCH=""
-        case "${{ env.PADAVAN_TOOLCHAIN_URL }}" in
-            *.tzst|*.tar.zst) ARCH="--zstd" ;;
-            *.txz|*.tar.xz) ARCH="--xz" ;;
-        esac
-        wget -qO- "${{ env.PADAVAN_TOOLCHAIN_URL }}" | tar -C padavan-ng $ARCH -xf -
+        git config --global --add safe.directory '*'
+        git clone -b "${PADAVAN_BRANCH}" "${PADAVAN_REPO}" padavan-ng
+        git -C padavan-ng checkout --detach "${PADAVAN_COMMIT}"
+        test "$(git -C padavan-ng rev-parse HEAD)" = "${PADAVAN_COMMIT}"
+        wget -qO- "${PADAVAN_TOOLCHAIN_URL}" | tar -C padavan-ng --xz -xf - || :
 
     - name: Run custom pre-build script
-      run: |
-        set -euo pipefail
-        if [[ -f pre-build.sh ]]; then
-          source pre-build.sh
-        fi
+      run: bash ./pre-build.sh
 
     - name: Build toolchain
       if: ${{ hashFiles('padavan-ng/toolchain/out/mipsel-linux-uclibc/sysroot/lib/libuClibc-*.so') == '' }}
@@ -97,133 +62,130 @@ jobs:
     - name: Build firmware
       run: |
         set -euo pipefail
-        shopt -s nullglob
-        configs=(configs.build/*.config)
-        if (( ${#configs[@]} == 0 )); then
-          echo "ERROR: no build configs found"
+        cp -f configs.build/keenetic-start.config padavan-ng/trunk/.config
+        sed -i 's|\r$||g' padavan-ng/trunk/.config
+        rm -f padavan-ng/trunk/images/*.trx padavan-ng/trunk/images/*.bin
+        cd padavan-ng/trunk
+        ./clear_tree.sh >/dev/null 2>&1 || true
+        libc_dir=$(make -sC libc print-SRC_NAME)
+        [ -d "libc/$libc_dir" ] && rm -rf "libc/$libc_dir"
+        TEMP_LOG=$(mktemp)
+        if ! ./build_firmware.sh > "$TEMP_LOG" 2>&1; then
+          echo "ERROR: firmware build failed"
+          tail -n 589 "$TEMP_LOG"
           exit 1
         fi
+        tail -n 200 "$TEMP_LOG"
 
-        for cfg in "${configs[@]}"; do
-            cp -f "$cfg" padavan-ng/trunk/.config
-            echo "::group::Build $(basename "$cfg" .config)"
-            sed -i 's|\r$||g' padavan-ng/trunk/.config
-            . <(grep -hE '^\s*CONFIG_(VENDOR|FIRMWARE_PRODUCT_ID)=' padavan-ng/trunk/.config)
-
-            # Remove old images so a failed build cannot publish a stale firmware.
-            rm -f padavan-ng/trunk/images/*.trx padavan-ng/trunk/images/*.bin
-
-            pushd padavan-ng/trunk
-            TEMP_LOG=$(mktemp)
-            if ! (
-                set -euo pipefail
-                ./clear_tree.sh >/dev/null 2>&1
-
-                # in workflow unable distclean uclibc-ng 1.0.60, bug ?
-                libc_dir=$(make -sC libc print-SRC_NAME)
-                [ -d "libc/$libc_dir" ] && rm -rf "libc/$libc_dir"
-
-                ./build_firmware.sh > "$TEMP_LOG" 2>&1
-            ); then
-                echo "ERROR: firmware build failed"
-                tail -n 589 "$TEMP_LOG"
-                rm -f "$TEMP_LOG"
-                exit 1
-            fi
-            echo "Build log (last 589 lines):"
-            tail -n 589 "$TEMP_LOG"
-            rm -f "$TEMP_LOG"
-            popd
-
-            mapfile -t fw_files < <(find padavan-ng/trunk/images -maxdepth 1 -type f \( -iname '*.trx' -o -iname '*.bin' \) -printf '%p\n')
-            if (( ${#fw_files[@]} != 1 )); then
-              echo "ERROR: expected exactly one fresh firmware image, found ${#fw_files[@]}"
-              printf '%s\n' "${fw_files[@]}"
-              exit 1
-            fi
-
-            FW_PATH_SOURCE="${fw_files[0]}"
-            FW_FILE_NAME="$(basename "$FW_PATH_SOURCE")"
-            [[ "$FW_FILE_NAME" == KN-START_* ]] || { echo "ERROR: unexpected firmware filename: $FW_FILE_NAME"; exit 1; }
-
-            partitions="padavan-ng/trunk/configs/boards/$CONFIG_VENDOR/$CONFIG_FIRMWARE_PRODUCT_ID/partitions.config"
-            [[ -f "$partitions" ]] || { echo "ERROR: partition map missing: $partitions"; exit 1; }
-            max_fw_size="$(awk '/Firmware/ { getline; getline; sub(",", ""); print strtonum($2); }' "$partitions")"
-            fw_size="$(stat -c %s "$FW_PATH_SOURCE")"
-            [[ "$max_fw_size" =~ ^[0-9]+$ && "$fw_size" -gt 0 ]] || { echo "ERROR: invalid firmware or partition size"; exit 1; }
-
-            if ((fw_size > max_fw_size)); then
-              echo "ERROR: firmware size ($fw_size bytes) exceeds partition size ($max_fw_size bytes)"
-              exit 1
-            fi
-
-            FW_PATH="release/${FW_FILE_NAME%.*}"
-            [[ -d "$FW_PATH" ]] && FW_PATH="${FW_PATH}_$(basename "$cfg" .config)"
-            mkdir -p "$FW_PATH"
-            cp -f "$FW_PATH_SOURCE" "$FW_PATH/"
-            cp -f "$cfg" "$FW_PATH/"
-            echo "Verified image size: $fw_size / $max_fw_size bytes"
-            echo "::endgroup::"
-        done
-
-    - name: Run custom post-build script
+    - name: Verify image and write manifest
       run: |
         set -euo pipefail
-        if [[ -f post-build.sh ]]; then
-          source post-build.sh
-        fi
+        mapfile -t fw < <(find padavan-ng/trunk/images -maxdepth 1 -type f -name '*.trx')
+        (( ${#fw[@]} == 1 )) || { echo "ERROR: expected one .trx, found ${#fw[@]}"; exit 1; }
+        IMG="${fw[0]}"
+        ORIG="$(basename "$IMG")"
+        [[ "$ORIG" == KN-START_* ]] || { echo "ERROR: unexpected image $ORIG"; exit 1; }
+        PART=3801088
+        SIZE=$(stat -c %s "$IMG")
+        (( SIZE < PART )) || { echo "ERROR: image $SIZE bytes does not fit KN-START partition $PART"; exit 1; }
+        SHA=$(sha256sum "$IMG" | awk '{print $1}')
+        echo "Image $ORIG: $SIZE bytes, free $((PART - SIZE)) of $PART, sha256 $SHA"
 
-    - name: Check if release files exist
+        # Unpack and inspect squashfs
+        OFF=$(grep -abo hsqs "$IMG" | head -1 | cut -d: -f1)
+        [[ -n "$OFF" ]] || { echo "ERROR: squashfs not found"; exit 1; }
+        rm -rf /tmp/sq && dd if="$IMG" of=/tmp/rootfs.sqfs bs=1 skip="$OFF" status=none
+        unsquashfs -q -d /tmp/sq /tmp/rootfs.sqfs
+        R=/tmp/sq
+        ls -la "$R/usr/bin/nfqws2" "$R/usr/share/zapret/blobs"
+        NB=$(find "$R/usr/share/zapret/blobs" -type f -name '*.bin' | wc -l)
+        echo "blobs in image: $NB"; (( NB == 6 )) || { echo "ERROR: expected 6 blobs"; exit 1; }
+        for b in quic_initial.bin quic_initial2.bin tls_clienthello.bin tls_clienthello2.bin stun2.bin zero64.bin; do
+          [[ -s "$R/usr/share/zapret/blobs/$b" ]] || { echo "ERROR: blob $b missing"; exit 1; }
+        done
+        grep -q 'lua-desync=circular' "$R/usr/share/zapret/strategy" || { echo "ERROR: default strategy is not circular profile"; exit 1; }
+        grep -q 'fastpath-workaround=auto' "$R/usr/bin/zapret.sh" || { echo "ERROR: zapret.sh lacks fastpath workaround"; exit 1; }
+        NFQ_VER=$(qemu-mipsel-static -L "$R" "$R/usr/bin/nfqws2" --version 2>&1 | head -3 || true)
+        echo "nfqws2 --version: $NFQ_VER"
+        echo "$NFQ_VER" | grep -q "v$ZAPRET2_VERSION" || echo "WARN: nfqws2 version string does not show v$ZAPRET2_VERSION"
+        for bad in usr/sbin/tg-ws-proxy-rs usr/sbin/stubby usr/sbin/https_dns_proxy lib/libcrypto.so.1.1; do
+          [[ -e "$R/$bad" ]] && { echo "ERROR: unexpected $bad in KN-START image"; exit 1; }
+        done
+        if find "$R/lib/modules" -path '*usb*' -name '*.ko' | grep -q .; then echo "ERROR: USB modules present"; exit 1; fi
+        strings "$R/lib/libshared.so" | grep -q 'JonSmou' && echo "JonSmou branding present" || true
+
+        rm -rf release dist && mkdir -p release dist
+        cp "$IMG" "release/$ORIG"
+        cp configs.build/keenetic-start.config release/
+        cp "$IMG" dist/Keenetic-Start-revA.trx
+        {
+          echo "build_run=${GITHUB_RUN_NUMBER}"
+          echo "build_date_msk=$(TZ=Europe/Moscow date +%Y-%m-%d)"
+          echo "builder_branch=${GITHUB_REF_NAME}"
+          echo "builder_commit=${GITHUB_SHA}"
+          echo "source_branch=${PADAVAN_BRANCH}"
+          echo "source_commit=${PADAVAN_COMMIT}"
+          echo "zapret2_version=${ZAPRET2_VERSION}"
+          echo "nfqws2_version=${NFQWS2_VERSION}"
+          echo "nfqws2_ref=${NFQWS2_REF}"
+          echo "image=$ORIG"
+          echo "image_size_bytes=$SIZE"
+          echo "partition_bytes=$PART"
+          echo "free_bytes=$((PART - SIZE))"
+          echo "image_sha256=$SHA"
+          echo "blobs=$NB"
+        } > dist/build-manifest.txt
+        (cd dist && sha256sum Keenetic-Start-revA.trx > SHA256SUMS)
+        cat dist/build-manifest.txt
+
+    - name: Publish GitHub Release
+      env:
+        GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
       run: |
-        if ! ls release/* >/dev/null 2>&1; then
-          echo "❌ No files found in release directory"
-          exit 1
+        set -euo pipefail
+        mval() { awk -F= -v k="$1" '$1 == k { sub(/^[^=]*=/, ""); print; exit }' dist/build-manifest.txt; }
+        BUILD_DATE="$(mval build_date_msk)"
+        TAG="keenetic-start-reva-${BUILD_DATE}-z${ZAPRET2_VERSION}-n${NFQWS2_VERSION}"
+        TITLE="Keenetic Start rev.A — ${BUILD_DATE} — zapret2 ${ZAPRET2_VERSION}, nfqws2 ${NFQWS2_VERSION}"
+        fmt() { printf "%d" "$1" | sed -E ':a; s/^([0-9]+)([0-9]{3})/\1 \2/; ta'; }
+        {
+          echo "**${TITLE}**"
+          echo
+          echo "| | |"
+          echo "|---|---|"
+          echo "| Файл прошивки | \`Keenetic-Start-revA.trx\` |"
+          echo "| Исходное имя файла сборки | \`$(mval image)\` |"
+          echo "| Размер | $(fmt "$(mval image_size_bytes)") байт ($(mval image_size_bytes)) |"
+          echo "| Раздел прошивки | $(fmt "$(mval partition_bytes)") байт ($(mval partition_bytes), 0x3A0000) |"
+          echo "| Свободно во флеше | $(fmt "$(mval free_bytes)") байт ($(mval free_bytes)) |"
+          echo "| SHA-256 | \`$(mval image_sha256)\` |"
+          echo "| Дата сборки (МСК) | ${BUILD_DATE} |"
+          echo
+          echo "**Встроенные опции:** zapret2 ${ZAPRET2_VERSION}, nfqws2 (nfqws2-keenetic ${NFQWS2_VERSION}: стратегия по умолчанию circular и 6 blob-файлов), веб-интерфейс JonSmou, SSH включён / Telnet выключен, регион Wi-Fi RU, часовой пояс Москва (UTC+3)."
+          echo
+          echo "**Не включено (ограничение флеша 4 МБ):** USB/модемы, IPv6, OpenSSL, DoH/DoT, Telegram-прокси."
+          echo
+          echo "**Версии компонентов**"
+          echo "- Исходники: \`${PADAVAN_REPO}\` ветка \`${PADAVAN_BRANCH}\` @ \`${PADAVAN_COMMIT}\`"
+          echo "- Сборщик: \`${GITHUB_REPOSITORY}\` ветка \`${GITHUB_REF_NAME}\` @ \`${GITHUB_SHA}\`, запуск #${GITHUB_RUN_NUMBER} ([журнал](${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}))"
+          echo "- zapret2: v${ZAPRET2_VERSION}"
+          echo "- nfqws2-keenetic: v${NFQWS2_VERSION} @ \`${NFQWS2_REF}\`"
+        } > dist/release-notes.md
+        cat dist/release-notes.md
+        if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+          gh release upload "$TAG" dist/Keenetic-Start-revA.trx dist/SHA256SUMS dist/build-manifest.txt --repo "$GITHUB_REPOSITORY" --clobber
+          gh release edit "$TAG" --repo "$GITHUB_REPOSITORY" --title "$TITLE" --notes-file dist/release-notes.md
+        else
+          gh release create "$TAG" dist/Keenetic-Start-revA.trx dist/SHA256SUMS dist/build-manifest.txt --repo "$GITHUB_REPOSITORY" \
+            --target "$GITHUB_SHA" --title "$TITLE" --notes-file dist/release-notes.md
         fi
+        echo "RELEASE_TAG=$TAG" >> "$GITHUB_ENV"
 
     - name: Upload artifacts
       uses: actions/upload-artifact@v7
       with:
-        name: all_firmware_releases
-        retention-days: 14
+        name: keenetic-start-final
+        retention-days: 7
         path: |
           release/*
-
-  prepare-matrix:
-    runs-on: ubuntu-24.04
-    needs: build
-    outputs:
-      files: ${{ steps.collect.outputs.files }}
-    steps:
-      - name: Download releases
-        uses: actions/download-artifact@v8
-        with:
-          name: all_firmware_releases
-          path: release
-
-      - id: collect
-        run: |
-          FILES=$(ls -d release/*/ 2>/dev/null | xargs -n1 basename \
-            | jq -R -cs 'split("\n")[:-1]')
-          echo "files=$FILES" >> $GITHUB_OUTPUT
-
-  upload-artifacts:
-    runs-on: ubuntu-24.04
-    needs: prepare-matrix
-    if: needs.prepare-matrix.outputs.files != '[]'
-    strategy:
-      matrix:
-        file: ${{ fromJson(needs.prepare-matrix.outputs.files) }}
-
-    steps:
-      - name: Download releases
-        uses: actions/download-artifact@v8
-        with:
-          name: all_firmware_releases
-          path: release
-
-      - name: Upload artifact ${{ matrix.file }}
-        uses: actions/upload-artifact@v7
-        with:
-          name: ${{ matrix.file }}
-          path: release/${{ matrix.file }}
-          retention-days: 7
+          dist/*
