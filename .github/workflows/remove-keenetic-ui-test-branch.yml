@@ -1,0 +1,34 @@
+name: Remove temporary Keenetic UI test branch
+on:
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  cleanup:
+    runs-on: ubuntu-latest
+    if: github.repository == 'Jon-Smou/padavan-ng-builder' && github.ref == 'refs/heads/main'
+    steps:
+      - name: Delete temporary test branch
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          TARGET="refs/heads/build/archer-c5-v4-keenetic-ui"
+          EXPECTED="b9b7cfdbe0c226b36557ad08a2c64e0c59218653"
+          git ls-remote --heads origin > before.txt
+          cat before.txt
+          CUR="$(awk -v r="$TARGET" '$2 == r { print $1 }' before.txt)"
+          if [ -z "$CUR" ]; then
+            echo "Target already absent"
+          else
+            [ "$CUR" = "$EXPECTED" ] || { echo "Target changed: $CUR"; exit 1; }
+            git push --force-with-lease="$TARGET:$EXPECTED" "https://x-access-token:${GH_TOKEN}@github.com/Jon-Smou/padavan-ng-builder.git" ":$TARGET"
+          fi
+          git ls-remote --heads origin > after.txt
+          echo "Remaining branches:"
+          cat after.txt
+          if grep -q "$TARGET" after.txt; then echo "Target still present"; exit 1; fi
+          grep -q "refs/heads/main$" after.txt || { echo "Protected branch missing: main"; exit 1; }
+          grep -q "refs/heads/automation/archer-c5-v4-golden-autoupdate$" after.txt || { echo "Protected branch missing: automation/archer-c5-v4-golden-autoupdate"; exit 1; }
+          grep -q "refs/heads/automation/keenetic-4g3-golden-autoupdate$" after.txt || { echo "Protected branch missing: automation/keenetic-4g3-golden-autoupdate"; exit 1; }
+          test "$(wc -l < after.txt)" -eq 3 || { echo "Unexpected branch count"; exit 1; }
