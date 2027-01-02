@@ -15,7 +15,8 @@ jobs:
           set -euo pipefail
           TARGET="refs/heads/build/archer-c5-v4-keenetic-ui"
           EXPECTED="b9b7cfdbe0c226b36557ad08a2c64e0c59218653"
-          git ls-remote --heads origin > before.txt
+          URL="https://x-access-token:${GH_TOKEN}@github.com/Jon-Smou/padavan-ng-builder.git"
+          git ls-remote --heads "$URL" > before.txt
           cat before.txt
           CUR="$(awk -v r="$TARGET" '$2 == r { print $1 }' before.txt)"
           if [ -z "$CUR" ]; then
@@ -24,7 +25,7 @@ jobs:
             [ "$CUR" = "$EXPECTED" ] || { echo "Target changed: $CUR"; exit 1; }
             git push --force-with-lease="$TARGET:$EXPECTED" "https://x-access-token:${GH_TOKEN}@github.com/Jon-Smou/padavan-ng-builder.git" ":$TARGET"
           fi
-          git ls-remote --heads origin > after.txt
+          git ls-remote --heads "$URL" > after.txt
           echo "Remaining branches:"
           cat after.txt
           if grep -q "$TARGET" after.txt; then echo "Target still present"; exit 1; fi
