@@ -1,4 +1,4 @@
 PADAVAN_REPO=https://github.com/Jon-Smou/padavan-ng
 PADAVAN_BRANCH=feature/keenetic-4g3-golden-l860gl
-PADAVAN_COMMIT=e006b7d4dff8fc5c5c05392d76a19f1f78b76f09
+PADAVAN_COMMIT=a439c6dce35548f73510e7e96452a1c0416ce837
 PADAVAN_TOOLCHAIN_URL=https://github.com/nilabsent/padavan-ng-builder/releases/download/release-2026.12.13_17.46.24/toolchain_uClibc-ng-1.0.60.tar.xz
