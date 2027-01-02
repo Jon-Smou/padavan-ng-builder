@@ -1,4 +1,4 @@
 PADAVAN_REPO=https://github.com/Jon-Smou/padavan-ng
 PADAVAN_BRANCH=feature/archer-c5-v4-golden-l860gl
-PADAVAN_COMMIT=4410c8c9322fa2d8b4ec1ec264f23e81e1e74d9e
+PADAVAN_COMMIT=ebc664fb8d0f5d75f9633d379dd98b867eefce75
 PADAVAN_TOOLCHAIN_URL=https://github.com/nilabsent/padavan-ng-builder/releases/download/release-2026.12.13_17.46.24/toolchain_uClibc-ng-1.0.60.tar.xz

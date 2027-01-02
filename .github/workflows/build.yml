@@ -268,7 +268,7 @@ jobs:
         ZAPRET2_VER="$ZAPRET2_VERSION"
         NFQWS2_VER="$NFQWS2_VERSION"
         TAG="archer-c5-v4-${BUILD_DATE}-z${ZAPRET2_VER}-n${NFQWS2_VER}"
-        TITLE="Archer C5 v4 — ${BUILD_DATE} — zapret2 ${ZAPRET2_VER}, nfqws2 ${NFQWS2_VER}, L860-GL, DoH/DoT, TG-Proxy"
+        TITLE="Archer C5 v4 — ${BUILD_DATE} — zapret2 ${ZAPRET2_VER}, nfqws2 ${NFQWS2_VER}, L860-GL, DoH/DoT, TG-Proxy, Keenetic UI"
         manifest=release/build-manifest.txt
         mval() { awk -F= -v k="$1" '$1 == k { sub(/^[^=]*=/, ""); print; exit }' "$manifest"; }
         ORIG_NAME="$(mval image)"
@@ -293,7 +293,7 @@ jobs:
           echo "| SHA-256 | \`${IMG_SHA}\` |"
           echo "| Дата сборки (МСК) | ${BUILD_DATE} |"
           echo
-          echo "**Встроенные опции:** zapret2 ${ZAPRET2_VER}, nfqws2 ${NFQWS2_VER} (стратегии и blob-файлы nfqws2-keenetic), поддержка Fibocom L860-GL (XMM7560), Yandex DNS-over-HTTPS / DNS-over-TLS, Telegram-прокси (tg-ws-proxy-rs)."
+          echo "**Встроенные опции:** zapret2 ${ZAPRET2_VER}, nfqws2 ${NFQWS2_VER} (стратегии и blob-файлы nfqws2-keenetic), поддержка Fibocom L860-GL (XMM7560), Yandex DNS-over-HTTPS / DNS-over-TLS, Telegram-прокси (tg-ws-proxy-rs), веб-интерфейс в стиле KeeneticOS (Keenetic UI)."
           echo
           echo "**Версии компонентов**"
           echo "- Исходники: \`${PADAVAN_REPO}\` ветка \`${PADAVAN_BRANCH}\` @ \`${SRC_COMMIT}\`"
